@@ -1,0 +1,136 @@
+# CyberGraph
+
+A persistent cybersecurity graph of code and infrastructure, with deterministic queries.
+CyberGraph indexes a repository into SQLite once, then answers three questions from the same
+graph: what does this change reach, which tests cover it, and which security-relevant node sits
+in the path.
+
+Status: v0.1.0 scaffold. The Python, infrastructure, detection rule and document indexers, the
+graph store, change impact, test selection, CLI and MCP server work.
+
+## Research question
+
+Can one persistent graph, built from syntax and configuration without executing anything,
+tell a security reviewer where a code or infrastructure change lands, and do it with answers
+that stay the same from run to run and from agent to agent?
+
+## What works
+
+- Repository indexing into SQLite. The walk skips VCS, virtualenv and build directories, files
+  larger than 1 MiB, and private key or `.env` names. Unchanged files are skipped by SHA-256.
+- The Python indexer: modules, classes, functions, test functions, imports, local calls, and
+  inferred attribute references. Each test node gets a `tests` edge to the modules it imports.
+- The rules indexer: Sigma and YARA files become `rule` nodes. A MITRE tag becomes a `technique`
+  node with a `detects` edge. A rule body is never compiled or run.
+- The docs indexer: every Markdown file becomes a `doc` node. A link or a path that names a file
+  in the repo becomes a `documents` edge; a link to another `.md` file becomes `references`.
+- The infrastructure indexer: Dockerfile, compose, Kubernetes YAML and Terraform become
+  `container`, `image`, `service`, `host`, `network`, `port` and `dependency` nodes. Environment
+  variable names are recorded; their values are not.
+- Graph queries: `query`, `trace`, `paths`, `stats`, `export`, and the `lens` view of security
+  kinds (`rule`, `control`, `vulnerability`, `identity`, `service`, plus entrypoint functions).
+- Change impact: `impact` maps changed files to changed nodes, walks outward up to a depth, and
+  labels every reached node with depth and the key path that reached it. Inferred edges are
+  flagged.
+- Test selection: `select-tests` walks forward from each test node to the changed keys and
+  returns the tests, each with the key chain that justifies it.
+- SEF 1.0 output: `impact --record FILE` writes one evidence record with the indexed file set
+  hash, findings, evidence and limitations. See `../security-evidence-schema`.
+- MCP server: newline-delimited JSON-RPC 2.0 over stdio, negotiating protocol `2024-11-05`,
+  `2025-03-26` or `2025-06-18`, with five read-only tools. See below.
+- Measured on 2026-11-28 on omarchy: 315 files indexed in 0.33 s into 1354 nodes and 2053 edges.
+
+## What does not work yet
+
+- YAML and Terraform are read with a line parser for the documented subset, not a full grammar.
+  A manifest the parser does not recognize is recorded as a file only.
+- Call resolution is partial. Cross-module calls are not resolved; attribute access through an
+  import becomes an inferred `references` edge at confidence 0.6.
+- No runtime data. There is no execution, no taint tracking, no dynamic dispatch and no network
+  map.
+- No incremental watch mode. Re-indexing parses every changed file again.
+- No remote transport for MCP and no authentication. The server is a local stdio process.
+
+## Install and run
+
+```bash
+python3 -m venv .venv
+. .venv/bin/activate
+python3 -m pip install -e . pytest
+python3 -m pytest -q
+```
+
+Then, from a repository you want in the graph:
+
+```bash
+cybergraph --db .cybergraph/graph.db init
+cybergraph --db .cybergraph/graph.db index .
+cybergraph --db .cybergraph/graph.db stats --json
+cybergraph --db .cybergraph/graph.db query --kind function --name parse --json
+cybergraph --db .cybergraph/graph.db trace 'module:repo:pkg.auth' --depth 2 --json
+cybergraph --db .cybergraph/graph.db impact . --since HEAD~1 --json
+cybergraph --db .cybergraph/graph.db impact . --files src/auth.py --json --record impact.sef.json
+cybergraph --db .cybergraph/graph.db select-tests . --files src/auth.py --json
+cybergraph --db .cybergraph/graph.db lens --json
+```
+
+Every command that prints a result takes `--json`. Exit codes: `0` success, `1` a finding the
+caller asked for (no path found, a security node in the impact, an empty lens), `2` a usage
+error. `impact` indexes the target repository before it analyses; the other commands read the
+existing database.
+
+## MCP server
+
+`cybergraph --db PATH mcp` or `python -m cybergraph.mcp --db PATH` speaks MCP on stdin and
+stdout. Logs never go to stdout.
+
+Methods: `initialize`, `notifications/initialized`, `ping`, `tools/list`, `tools/call`. Unknown
+methods return `-32601`.
+
+Tools:
+
+| Tool | Arguments | Answer |
+| --- | --- | --- |
+| `query_graph` | `kind`, `name`, `path`, `repo`, `limit` | matching nodes |
+| `get_node` | `key` | one node or null |
+| `trace_dependencies` | `key`, `depth`, `direction` | reached nodes with the edge that reached each |
+| `analyze_change` | `root`, `since`, `files` | changed nodes, impacted nodes, tests, unknowns |
+| `select_tests` | `root`, `since`, `files` | tests plus the files a runner needs |
+
+Each tool result is one `content[0]` item of type `text` that holds a JSON string. The tools are
+read-only: they never index, write or execute.
+
+## Ontology in one paragraph
+
+Nodes are things: `repository`, `file`, `module`, `class`, `function`, `test`, `doc`, `policy`,
+`service`, `container`, `image`, `host`, `network`, `port`, `rule`, `technique`, `dependency`,
+`vulnerability`, `control`, `identity`, `device`, `firmware`. Edges are directed and carry a
+provenance of `observed` or `inferred` plus a confidence: `contains`, `defines`, `imports`,
+`calls`, `references`, `tests`, `exposes`, `depends_on`, `detects`, `documents`, `affects`,
+`owns`. The full list with one line each is in `docs/ontology.md`.
+
+## Boundary with ExploitGraph
+
+CyberGraph owns the code and infrastructure graph, change impact and test selection. ExploitGraph
+owns reachability and exploitability of vulnerabilities. CyberGraph may carry a `vulnerability`
+node and an `affects` edge because the ontology is shared, but it does not decide whether a flaw
+is exploitable. If a feature could sit in both, fix the row in `../docs/boundaries.md` first.
+
+## No LLM in the query path
+
+Every answer comes from a SQL query, a graph walk or `git diff`. There is no model, no embedding
+and no ranking that changes between runs. An agent may read the JSON, but the JSON is the same
+for every reader.
+
+## Limits
+
+- A clean impact result is not proof of safety. It means the graph saw no path, and the graph is
+  static and partial.
+- A file that was not indexed (unsupported language, secret-like name, over 1 MiB) cannot appear
+  in any answer.
+- Depth bounds the walk. A dependency beyond the requested depth is invisible.
+- Results depend on the git ref you diff against.
+
+## License
+
+Apache-2.0. See `LICENSE`.

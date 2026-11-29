@@ -1,0 +1,382 @@
+"""Command line interface for CyberGraph.
+
+Every command that prints a result supports --json. Exit codes: 0 success, 1 a finding or a
+failure the caller asked for, 2 a usage error.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from . import __version__
+from .graph import Graph
+from .impact import HIGHLIGHT_KINDS, analyze, changed_files_from_git, is_security_highlight
+from .index import index_repository
+from .report import build_record, write_record
+from .select_tests import select as select_tests
+
+DEFAULT_DB = ".cybergraph/graph.db"
+
+
+def _emit(data, as_json: bool) -> None:
+    if as_json:
+        print(json.dumps(data, indent=2, sort_keys=True, default=str))
+
+
+def _node_line(node: dict) -> str:
+    where = node.get("path") or ""
+    if node.get("line"):
+        where = f"{where}:{node['line']}"
+    return f"{node['kind']:<12} {node['name']}  {where}".rstrip()
+
+
+def _split_paths(text: str | None) -> list[str]:
+    if not text:
+        return []
+    return [item.strip() for item in text.split(",") if item.strip()]
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="cybergraph",
+        description="Persistent cybersecurity code and infrastructure graph.",
+    )
+    parser.add_argument("--db", default=DEFAULT_DB, help=f"graph database path (default {DEFAULT_DB})")
+    parser.add_argument("--version", action="version", version=f"cybergraph {__version__}")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_init = sub.add_parser("init", help="create the graph database")
+    p_init.add_argument("--json", action="store_true")
+
+    p_index = sub.add_parser("index", help="index a repository")
+    p_index.add_argument("path", nargs="?", default=".")
+    p_index.add_argument("--json", action="store_true")
+    p_index.add_argument("--force", action="store_true", help="reindex unchanged files")
+    p_index.add_argument("--now", help="timestamp to record, RFC 3339")
+
+    p_stats = sub.add_parser("stats", help="show graph counts")
+    p_stats.add_argument("--json", action="store_true")
+
+    p_query = sub.add_parser("query", help="find nodes")
+    p_query.add_argument("--kind")
+    p_query.add_argument("--name")
+    p_query.add_argument("--path")
+    p_query.add_argument("--repo")
+    p_query.add_argument("--limit", type=int, default=200)
+    p_query.add_argument("--json", action="store_true")
+
+    p_trace = sub.add_parser("trace", help="walk out from one node")
+    p_trace.add_argument("key")
+    p_trace.add_argument("--depth", type=int, default=2)
+    p_trace.add_argument("--json", action="store_true")
+
+    p_paths = sub.add_parser("paths", help="find paths between two nodes")
+    p_paths.add_argument("src")
+    p_paths.add_argument("dst")
+    p_paths.add_argument("--max-depth", type=int, default=4)
+    p_paths.add_argument("--limit", type=int, default=20)
+    p_paths.add_argument("--json", action="store_true")
+
+    p_impact = sub.add_parser("impact", help="analyse a change set")
+    p_impact.add_argument("path", nargs="?", default=".")
+    source = p_impact.add_mutually_exclusive_group()
+    source.add_argument("--since", help="git ref to diff against, for example HEAD~1")
+    source.add_argument("--files", help="comma separated repo-relative paths")
+    p_impact.add_argument("--depth", type=int, default=2)
+    p_impact.add_argument("--json", action="store_true")
+    p_impact.add_argument("--record", help="write a SEF record to this path")
+
+    p_tests = sub.add_parser("select-tests", help="pick tests that reach changed files")
+    p_tests.add_argument("path", nargs="?", default=".")
+    p_tests.add_argument("--files", help="comma separated repo-relative paths")
+    p_tests.add_argument("--changed", action="append", default=[], help="changed node key, repeatable")
+    p_tests.add_argument("--depth", type=int, default=3)
+    p_tests.add_argument("--json", action="store_true")
+
+    p_lens = sub.add_parser("lens", help="list security-relevant nodes")
+    p_lens.add_argument("--repo")
+    p_lens.add_argument("--limit", type=int, default=200)
+    p_lens.add_argument("--json", action="store_true")
+
+    p_export = sub.add_parser("export", help="export the graph as JSON")
+    p_export.add_argument("--out")
+    p_export.add_argument("--json", action="store_true")
+
+    p_mcp = sub.add_parser("mcp", help="serve the graph over MCP on stdio")
+    p_mcp.add_argument("--json", action="store_true")
+    return parser
+
+
+def _cmd_init(args) -> int:
+    graph = Graph(args.db)
+    graph.close()
+    if args.json:
+        _emit({"db": str(Path(args.db)), "created": True}, True)
+    else:
+        print(f"created {args.db}")
+        print(f"next: cybergraph --db {args.db} index .")
+    return 0
+
+
+def _cmd_index(args) -> int:
+    graph = Graph(args.db)
+    try:
+        summary = index_repository(graph, Path(args.path), now=args.now, force=args.force)
+    except (NotADirectoryError, OSError) as exc:
+        print(f"cybergraph: {exc}", file=sys.stderr)
+        print("next: cybergraph index <existing directory>", file=sys.stderr)
+        return 2
+    finally:
+        graph.close()
+    data = summary.as_dict()
+    if args.json:
+        _emit(data, True)
+    else:
+        print(
+            f"indexed {data['indexed']} of {data['files']} files in {data['repo']} "
+            f"({data['unchanged']} unchanged, {data['nodes']} nodes, {data['edges']} edges)"
+        )
+        print(f"next: cybergraph --db {args.db} stats")
+    return 0
+
+
+def _cmd_stats(args) -> int:
+    graph = Graph(args.db)
+    try:
+        data = graph.stats()
+    finally:
+        graph.close()
+    if args.json:
+        _emit(data, True)
+    else:
+        print(f"files {data['files']}  ontology {data['ontology']}")
+        for kind, count in data["nodes"].items():
+            print(f"node {kind:<14} {count}")
+        for kind, count in data["edges"].items():
+            print(f"edge {kind:<14} {count}")
+        print(f"next: cybergraph --db {args.db} query --kind function")
+    return 0
+
+
+def _cmd_query(args) -> int:
+    graph = Graph(args.db)
+    try:
+        nodes = graph.query(
+            kind=args.kind,
+            name=args.name,
+            path=args.path,
+            repo=args.repo,
+            limit=args.limit,
+        )
+    finally:
+        graph.close()
+    if args.json:
+        _emit(nodes, True)
+    else:
+        for node in nodes:
+            print(_node_line(node))
+        print(f"{len(nodes)} node(s). next: cybergraph --db {args.db} trace <key>")
+    return 0
+
+
+def _cmd_trace(args) -> int:
+    graph = Graph(args.db)
+    try:
+        if graph.get(args.key) is None:
+            print(f"cybergraph: unknown node key {args.key}", file=sys.stderr)
+            print(f"next: cybergraph --db {args.db} query --name {args.key}", file=sys.stderr)
+            return 2
+        reached = graph.walk(args.key, depth=args.depth)
+    finally:
+        graph.close()
+    if args.json:
+        _emit(reached, True)
+    else:
+        for item in reached:
+            print(f"{item['depth']}  {_node_line(item['node'])}  via {item['edge']['kind']}")
+        print(f"{len(reached)} node(s) within depth {args.depth}.")
+    return 0
+
+
+def _cmd_paths(args) -> int:
+    graph = Graph(args.db)
+    try:
+        for key in (args.src, args.dst):
+            if graph.get(key) is None:
+                print(f"cybergraph: unknown node key {key}", file=sys.stderr)
+                print(f"next: cybergraph --db {args.db} query --name {key}", file=sys.stderr)
+                return 2
+        found = graph.paths(args.src, args.dst, max_depth=args.max_depth, limit=args.limit)
+    finally:
+        graph.close()
+    if args.json:
+        _emit(found, True)
+    else:
+        for trail in found:
+            print(" -> ".join(trail))
+        print(f"{len(found)} path(s).")
+    return 0 if found else 1
+
+
+def _load_impact_files(args) -> list[str]:
+    if args.files:
+        return _split_paths(args.files)
+    return changed_files_from_git(Path(args.path), args.since)
+
+
+def _cmd_impact(args) -> int:
+    if not args.since and not args.files:
+        print("cybergraph: impact needs --since REF or --files a.py,b.py", file=sys.stderr)
+        print("next: cybergraph impact . --since HEAD~1 --json", file=sys.stderr)
+        return 2
+    root = Path(args.path).resolve()
+    if not root.is_dir():
+        print(f"cybergraph: not a directory: {root}", file=sys.stderr)
+        return 2
+    try:
+        files = _load_impact_files(args)
+    except RuntimeError as exc:
+        print(f"cybergraph: {exc}", file=sys.stderr)
+        return 2
+
+    graph = Graph(args.db)
+    try:
+        index_repository(graph, root)
+        impact = analyze(graph, root.name, files, depth=args.depth)
+        record = None
+        if args.record:
+            command = f"cybergraph impact {root} --files {','.join(files)} --json"
+            record = build_record(
+                graph, root.name, impact, since=args.since, command=command
+            )
+            write_record(args.record, record)
+    finally:
+        graph.close()
+
+    if args.json:
+        _emit({"impact": impact.as_dict(), "record": record}, True)
+    else:
+        print(f"changed files: {len(impact.changed_files)}  affected: {len(impact.affected)}")
+        for item in impact.affected:
+            flag = "SECURITY " if item.get("security") else ""
+            print(f"{item['depth']}  {flag}{_node_line(item)}")
+        for test in impact.tests:
+            print(f"test {test['name']}  {test.get('path')}")
+        for unknown in impact.unknowns:
+            print(f"unknown: {unknown}")
+        if args.record:
+            print(f"record: {args.record}")
+        print(f"next: cybergraph --db {args.db} select-tests {root} --files <changed>")
+    return 1 if impact.highlighted else 0
+
+
+def _cmd_select_tests(args) -> int:
+    root = Path(args.path).resolve()
+    graph = Graph(args.db)
+    try:
+        keys = list(args.changed)
+        for path in _split_paths(args.files):
+            keys.extend(node["key"] for node in graph.query(repo=root.name, path=path, limit=10000))
+        if not keys:
+            print(
+                "cybergraph: no changed keys; pass --files or --changed",
+                file=sys.stderr,
+            )
+            print(f"next: cybergraph --db {args.db} impact {root} --since HEAD~1", file=sys.stderr)
+            return 2
+        tests = select_tests(graph, keys, max_depth=args.depth)
+    finally:
+        graph.close()
+    if args.json:
+        _emit(tests, True)
+    else:
+        for test in tests:
+            print(f"{test['name']}  {test.get('path')}")
+            print(f"  via {' -> '.join(test['chain'])}")
+        print(f"{len(tests)} test(s) selected.")
+    return 0
+
+
+def _cmd_lens(args) -> int:
+    graph = Graph(args.db)
+    try:
+        nodes = []
+        for kind in sorted(HIGHLIGHT_KINDS):
+            nodes.extend(graph.query(kind=kind, repo=args.repo, limit=args.limit))
+        nodes.extend(
+            node
+            for node in graph.query(kind="function", repo=args.repo, limit=args.limit)
+            if (node.get("attrs") or {}).get("entrypoint")
+        )
+        nodes = [node for node in nodes if is_security_highlight(node)]
+        nodes.sort(key=lambda item: (item["kind"], item["name"], item["key"]))
+        nodes = nodes[: args.limit]
+    finally:
+        graph.close()
+    if args.json:
+        _emit(nodes, True)
+    else:
+        for node in nodes:
+            print(_node_line(node))
+        print(f"{len(nodes)} security node(s).")
+    return 0 if nodes else 1
+
+
+def _cmd_export(args) -> int:
+    graph = Graph(args.db)
+    try:
+        data = graph.export()
+    finally:
+        graph.close()
+    if args.out:
+        target = Path(args.out)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        if args.json:
+            _emit({"out": str(target), "nodes": len(data["nodes"]), "edges": len(data["edges"])}, True)
+        else:
+            print(f"wrote {len(data['nodes'])} nodes and {len(data['edges'])} edges to {target}")
+    elif args.json:
+        _emit(data, True)
+    else:
+        print(json.dumps(data, indent=2, sort_keys=True))
+    return 0
+
+
+def _cmd_mcp(args) -> int:
+    try:
+        from .mcp import serve
+    except ImportError:
+        print("cybergraph: the MCP server is not installed yet", file=sys.stderr)
+        print("next: cybergraph stats", file=sys.stderr)
+        return 2
+    serve(db=args.db)
+    return 0
+
+
+COMMANDS = {
+    "init": _cmd_init,
+    "index": _cmd_index,
+    "stats": _cmd_stats,
+    "query": _cmd_query,
+    "trace": _cmd_trace,
+    "paths": _cmd_paths,
+    "impact": _cmd_impact,
+    "select-tests": _cmd_select_tests,
+    "lens": _cmd_lens,
+    "export": _cmd_export,
+    "mcp": _cmd_mcp,
+}
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    return COMMANDS[args.command](args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

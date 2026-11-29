@@ -1,0 +1,355 @@
+"""Minimal MCP stdio server for CyberGraph.
+
+Newline-delimited JSON-RPC 2.0 on stdin and stdout. Diagnostics go to stderr only, because
+anything written to stdout that is not a JSON-RPC message breaks the client.
+
+Tools are read-only. They answer from the SQLite graph and from `git diff` on the local disk,
+so a caller can ask what a change reaches without running an indexer.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+from . import __version__
+from .graph import Graph
+from .impact import Impact, analyze as analyze_impact, changed_files_from_git
+
+PROTOCOL_VERSION = "2024-11-05"
+# Revisions this server implements. The reply echoes the client version when it is here.
+SUPPORTED_PROTOCOLS = ("2024-11-05", "2025-03-26", "2025-06-18")
+SERVER_NAME = "cybergraph"
+
+# Methods that change state under the graph are not exposed. These kinds answer "what depends
+# on this" for a code change.
+DEPENDENCY_EDGE_KINDS = ["contains", "defines", "imports", "calls", "references", "tests"]
+
+
+class RpcError(Exception):
+    def __init__(self, code: int, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+TOOLS: list[dict[str, Any]] = [
+    {
+        "name": "query_graph",
+        "description": "Find nodes by kind, name substring, path or repo. Returns JSON.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "kind": {"type": "string"},
+                "name": {"type": "string"},
+                "path": {"type": "string"},
+                "repo": {"type": "string"},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 1000},
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "get_node",
+        "description": "Read one node by its stable key. Returns the node or null.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"key": {"type": "string"}},
+            "required": ["key"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "trace_dependencies",
+        "description": (
+            "Walk the graph from one node. direction in/out/both, depth 1 to 6. "
+            "Returns reached nodes with the edge that reached them."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "key": {"type": "string"},
+                "depth": {"type": "integer", "minimum": 1, "maximum": 6},
+                "direction": {"type": "string", "enum": ["out", "in", "both"]},
+            },
+            "required": ["key"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "analyze_change",
+        "description": (
+            "Map changed files to graph nodes and the nodes that depend on them. "
+            "Uses git diff when files is empty. Read-only."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "root": {"type": "string"},
+                "since": {"type": "string"},
+                "files": {"type": "array", "items": {"type": "string"}},
+            },
+            "required": ["root"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "select_tests",
+        "description": (
+            "Pick tests that exercise the changed files, using the tests edge. "
+            "Uses git diff when files is empty. Read-only."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "root": {"type": "string"},
+                "since": {"type": "string"},
+                "files": {"type": "array", "items": {"type": "string"}},
+            },
+            "required": ["root"],
+            "additionalProperties": False,
+        },
+    },
+]
+
+
+def _json_text(payload: Any) -> dict:
+    return {
+        "content": [{"type": "text", "text": json.dumps(payload, sort_keys=True)}],
+        "isError": False,
+    }
+
+
+def _error_text(message: str) -> dict:
+    return {"content": [{"type": "text", "text": message}], "isError": True}
+
+
+def _normalise(paths: list[str]) -> list[str]:
+    cleaned = []
+    for item in paths:
+        text = str(item).strip().replace("\\", "/")
+        while text.startswith("./"):
+            text = text[2:]
+        text = text.lstrip("/")
+        if text:
+            cleaned.append(text)
+    return sorted(set(cleaned))
+
+
+def _changed(root: Path, since: str | None, files: list[str] | None) -> list[str]:
+    """Explicit files win. Otherwise ask git for the diff, read-only."""
+    if files:
+        return _normalise(files)
+    try:
+        return sorted(set(changed_files_from_git(root, since or "HEAD")))
+    except RuntimeError as error:
+        raise RpcError(-32603, str(error)) from error
+
+
+def _impact(graph: Graph, root: str, since: str | None, files: list[str] | None) -> Impact:
+    base = Path(root).expanduser()
+    if not base.is_dir():
+        raise RpcError(-32602, f"root is not a directory: {root}")
+    changed = _changed(base, since, files)
+    try:
+        return analyze_impact(graph, base.resolve().name, changed)
+    except ValueError as error:
+        raise RpcError(-32602, str(error)) from error
+
+
+def _trace(graph: Graph, key: str, depth: int, direction: str) -> list[dict]:
+    """Breadth-first walk. Mirrors Graph.walk but also follows incoming edges."""
+    seen = {key}
+    frontier: list[tuple[str, int]] = [(key, 0)]
+    results: list[dict] = []
+    while frontier:
+        current, level = frontier.pop(0)
+        if level >= depth:
+            continue
+        for item in graph.neighbors(current, direction, DEPENDENCY_EDGE_KINDS):
+            node = item["node"]
+            if node is None or node["key"] in seen:
+                continue
+            seen.add(node["key"])
+            results.append(
+                {
+                    "depth": level + 1,
+                    "node": node,
+                    "edge": item["edge"],
+                    "via": current,
+                    "direction": item["direction"],
+                }
+            )
+            frontier.append((node["key"], level + 1))
+    results.sort(key=lambda row: (row["depth"], row["node"]["kind"], row["node"]["key"]))
+    return results
+
+
+def analyze_change(graph: Graph, root: str, since: str | None, files: list[str] | None) -> dict:
+    """Changed nodes plus everything the graph says they reach, with the tests."""
+    impact = _impact(graph, root, since, files)
+    payload = impact.as_dict()
+    payload["impacted"] = payload.pop("affected")
+    return payload
+
+
+def select_tests(graph: Graph, root: str, since: str | None, files: list[str] | None) -> dict:
+    """Tests that reach a changed node, with the file list a runner can use."""
+    impact = _impact(graph, root, since, files)
+    return {
+        "repo": impact.repo,
+        "changed_files": impact.changed_files,
+        "tests": impact.tests,
+        "files": sorted({item["path"] for item in impact.tests if item.get("path")}),
+        "unknowns": impact.unknowns,
+    }
+
+
+def call_tool(graph: Graph, name: str, arguments: dict) -> dict:
+    if name == "query_graph":
+        limit = int(arguments.get("limit") or 200)
+        if limit < 1 or limit > 1000:
+            return _error_text("limit must be between 1 and 1000")
+        return _json_text(
+            {
+                "nodes": graph.query(
+                    kind=arguments.get("kind"),
+                    name=arguments.get("name"),
+                    path=arguments.get("path"),
+                    repo=arguments.get("repo"),
+                    limit=limit,
+                )
+            }
+        )
+    if name == "get_node":
+        key = arguments.get("key")
+        if not key:
+            return _error_text("key is required")
+        return _json_text({"node": graph.get(key)})
+    if name == "trace_dependencies":
+        key = arguments.get("key")
+        if not key:
+            return _error_text("key is required")
+        depth = int(arguments.get("depth") or 2)
+        if depth < 1 or depth > 6:
+            return _error_text("depth must be between 1 and 6")
+        direction = arguments.get("direction") or "in"
+        if direction not in {"out", "in", "both"}:
+            return _error_text("direction must be out, in or both")
+        if graph.get(key) is None:
+            return _error_text(f"unknown node: {key}")
+        return _json_text({"start": key, "depth": depth, "direction": direction, "nodes": _trace(graph, key, depth, direction)})
+    if name == "analyze_change":
+        root = arguments.get("root")
+        if not root:
+            return _error_text("root is required")
+        payload = analyze_change(graph, root, arguments.get("since"), arguments.get("files"))
+        return _json_text(payload)
+    if name == "select_tests":
+        root = arguments.get("root")
+        if not root:
+            return _error_text("root is required")
+        payload = select_tests(graph, root, arguments.get("since"), arguments.get("files"))
+        return _json_text(payload)
+    raise RpcError(-32602, f"unknown tool: {name}")
+
+
+def handle(request: Any, graph: Graph) -> dict | None:
+    """Answer one JSON-RPC message. Return None for notifications."""
+    if not isinstance(request, dict):
+        return _failure(None, -32600, "invalid request")
+    message_id = request.get("id")
+    method = request.get("method")
+    if request.get("jsonrpc") != "2.0" or not isinstance(method, str):
+        return _failure(message_id, -32600, "invalid request")
+    if "id" not in request:
+        return None  # notification, including notifications/initialized
+    params = request.get("params") or {}
+    try:
+        if method == "initialize":
+            requested = params.get("protocolVersion") if isinstance(params, dict) else None
+            version = requested if requested in SUPPORTED_PROTOCOLS else PROTOCOL_VERSION
+            return _success(
+                message_id,
+                {
+                    "protocolVersion": version,
+                    "capabilities": {"tools": {"listChanged": False}},
+                    "serverInfo": {"name": SERVER_NAME, "version": __version__},
+                },
+            )
+        if method == "ping":
+            return _success(message_id, {})
+        if method == "tools/list":
+            return _success(message_id, {"tools": TOOLS})
+        if method == "tools/call":
+            if not isinstance(params, dict):
+                return _failure(message_id, -32602, "params must be an object")
+            name = params.get("name")
+            arguments = params.get("arguments") or {}
+            if not isinstance(name, str) or not isinstance(arguments, dict):
+                return _failure(message_id, -32602, "name and arguments are required")
+            return _success(message_id, call_tool(graph, name, arguments))
+        return _failure(message_id, -32601, f"method not found: {method}")
+    except RpcError as error:
+        return _failure(message_id, error.code, error.message)
+    except Exception as error:  # never drop the connection on one bad call
+        print(f"cybergraph mcp: {error!r}", file=sys.stderr)
+        return _failure(message_id, -32603, "internal error")
+
+
+def _success(message_id: Any, result: Any) -> dict:
+    return {"jsonrpc": "2.0", "id": message_id, "result": result}
+
+
+def _failure(message_id: Any, code: int, message: str) -> dict:
+    return {"jsonrpc": "2.0", "id": message_id, "error": {"code": code, "message": message}}
+
+
+def serve(db_path: str | Path | None = None, *, db: str | Path | None = None, stdin=None, stdout=None) -> None:
+    """Read JSON-RPC messages until EOF. One line in, one line out.
+
+    `db` is an alias for `db_path`, so the CLI can call `serve(db=path)`.
+    """
+    target = db_path if db_path is not None else db
+    if target is None:
+        raise ValueError("serve needs a database path")
+    source = stdin or sys.stdin
+    sink = stdout or sys.stdout
+    graph = Graph(target)
+    try:
+        for line in source:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                request = json.loads(line)
+            except json.JSONDecodeError as error:
+                reply = _failure(None, -32700, f"parse error: {error.msg}")
+            else:
+                reply = handle(request, graph)
+            if reply is not None:
+                sink.write(json.dumps(reply, sort_keys=True) + "\n")
+                sink.flush()
+    finally:
+        graph.close()
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="python -m cybergraph.mcp",
+        description="CyberGraph MCP server over stdio. Speaks newline-delimited JSON-RPC 2.0.",
+    )
+    parser.add_argument("--db", required=True, help="path to the SQLite graph file")
+    args = parser.parse_args(argv)
+    try:
+        serve(args.db)
+    except KeyboardInterrupt:
+        return 0
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
