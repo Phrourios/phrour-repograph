@@ -19,6 +19,19 @@ in the path.
 Status: v0.1.0 scaffold. The Python, infrastructure, detection rule and document indexers, the
 graph store, change impact, test selection, CLI and MCP server work.
 
+<!-- phrourios:getting-started:start -->
+## Getting started
+
+Requires Python 3.11 or later. The project has no runtime dependencies.
+
+```bash
+python3 -m pip install -e .
+cybergraph --version
+cybergraph --help
+```
+
+<!-- phrourios:getting-started:end -->
+
 ## Research question
 
 Can one persistent graph, built from syntax and configuration without executing anything,
