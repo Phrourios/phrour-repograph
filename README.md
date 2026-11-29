@@ -1,3 +1,14 @@
+<!-- phrourios:header:start -->
+<p align="center"><img src="assets/banner.svg" alt="CyberGraph banner" width="100%"></p>
+
+<p align="center">
+  <img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-4FD6CF">
+  <img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-3776AB">
+  <img alt="SEF 1.0" src="https://img.shields.io/badge/SEF-1.0-4FD6CF">
+  <img alt="Status: v0.1_scaffold" src="https://img.shields.io/badge/status-v0.1_scaffold-6F7C80">
+</p>
+<!-- phrourios:header:end -->
+
 # CyberGraph
 
 A persistent cybersecurity graph of code and infrastructure, with deterministic queries.
@@ -143,6 +154,21 @@ for every reader.
   in any answer.
 - Depth bounds the walk. A dependency beyond the requested depth is invisible.
 - Results depend on the git ref you diff against.
+
+<!-- phrourios:standards:start -->
+## Standards and references
+
+- [tree-sitter](https://tree-sitter.github.io/tree-sitter/), Incremental parsing for source code.
+- [SQLite](https://sqlite.org/), The embedded database used for the graph store.
+- [Model Context Protocol](https://modelcontextprotocol.io/), The agent interface exposed by the MCP server.
+<!-- phrourios:standards:end -->
+
+<!-- phrourios:footer:start -->
+## Part of Phrourios Security
+
+Phrourios Security builds security operations you can prove. This project is part of the
+[Phrourios portfolio](https://github.com/Phrourios). Every result carries evidence, limits and a reproduction command.
+<!-- phrourios:footer:end -->
 
 ## License
 
