@@ -32,20 +32,29 @@ that stay the same from run to run and from agent to agent?
 - Change impact: `impact` maps changed files to changed nodes, walks outward up to a depth, and
   labels every reached node with depth and the key path that reached it. Inferred edges are
   flagged.
+- Query recipes: `detections` names the rules that detect a technique, `tests-for` names the tests
+  that reach a file or symbol, and `uncovered` names the modules that no test imports. Each answer
+  comes from stored edges, with the key chain that supports it.
 - Test selection: `select-tests` walks forward from each test node to the changed keys and
   returns the tests, each with the key chain that justifies it.
 - SEF 1.0 output: `impact --record FILE` writes one evidence record with the indexed file set
   hash, findings, evidence and limitations. See `../security-evidence-schema`.
 - MCP server: newline-delimited JSON-RPC 2.0 over stdio, negotiating protocol `2024-11-05`,
   `2025-03-26` or `2025-06-18`, with five read-only tools. See below.
-- Measured on 2026-11-28 on omarchy: 315 files indexed in 0.33 s into 1354 nodes and 2053 edges.
+- Workspace indexing: `index --workspace` indexes the root repository and every child git
+  repository as separate names, and never folds a nested repository into its parent.
+- Measured on 2026-11-28 on omarchy: 12 repositories, 318 files, 1384 nodes and 2602 edges in
+  0.31 s.
 
 ## What does not work yet
 
 - YAML and Terraform are read with a line parser for the documented subset, not a full grammar.
   A manifest the parser does not recognize is recorded as a file only.
 - Call resolution is partial. Cross-module calls are not resolved; attribute access through an
-  import becomes an inferred `references` edge at confidence 0.6.
+  import becomes an inferred `references` edge at confidence 0.6. Test selection therefore works
+  at module granularity: a test that imports a module selects every changed file and symbol in it.
+- `uncovered` is an import-level bound, not line coverage. A test that reaches a module through a
+  fixture, a subprocess or `importlib` is not counted.
 - No runtime data. There is no execution, no taint tracking, no dynamic dispatch and no network
   map.
 - No incremental watch mode. Re-indexing parses every changed file again.
@@ -65,12 +74,16 @@ Then, from a repository you want in the graph:
 ```bash
 cybergraph --db .cybergraph/graph.db init
 cybergraph --db .cybergraph/graph.db index .
+cybergraph --db .cybergraph/graph.db index /home/me/work --workspace
 cybergraph --db .cybergraph/graph.db stats --json
 cybergraph --db .cybergraph/graph.db query --kind function --name parse --json
 cybergraph --db .cybergraph/graph.db trace 'module:repo:pkg.auth' --depth 2 --json
 cybergraph --db .cybergraph/graph.db impact . --since HEAD~1 --json
 cybergraph --db .cybergraph/graph.db impact . --files src/auth.py --json --record impact.sef.json
 cybergraph --db .cybergraph/graph.db select-tests . --files src/auth.py --json
+cybergraph --db .cybergraph/graph.db detections T1071.001 --json
+cybergraph --db .cybergraph/graph.db tests-for file:myrepo:src/auth.py --json
+cybergraph --db .cybergraph/graph.db uncovered --limit 20
 cybergraph --db .cybergraph/graph.db lens --json
 ```
 

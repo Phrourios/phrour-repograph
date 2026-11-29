@@ -14,7 +14,8 @@ from pathlib import Path
 from . import __version__
 from .graph import Graph
 from .impact import HIGHLIGHT_KINDS, analyze, changed_files_from_git, is_security_highlight
-from .index import index_repository
+from .index import index_repository, index_workspace
+from .recipes import detections, tests_for, uncovered
 from .report import build_record, write_record
 from .select_tests import select as select_tests
 
@@ -56,6 +57,24 @@ def build_parser() -> argparse.ArgumentParser:
     p_index.add_argument("--json", action="store_true")
     p_index.add_argument("--force", action="store_true", help="reindex unchanged files")
     p_index.add_argument("--now", help="timestamp to record, RFC 3339")
+    p_index.add_argument(
+        "--workspace",
+        action="store_true",
+        help="index every child git repository under the path as its own repo",
+    )
+
+    p_det = sub.add_parser("detections", help="rules that detect one technique")
+    p_det.add_argument("technique", help="a MITRE id such as T1059, or a full technique key")
+    p_det.add_argument("--json", action="store_true")
+
+    p_uncovered = sub.add_parser("uncovered", help="modules that no test imports")
+    p_uncovered.add_argument("--limit", type=int, default=100, help="maximum modules to list")
+    p_uncovered.add_argument("--json", action="store_true")
+
+    p_tests_for = sub.add_parser("tests-for", help="tests that reach one node")
+    p_tests_for.add_argument("key", help="a graph key, for example file:repo:src/auth.py")
+    p_tests_for.add_argument("--depth", type=int, default=3, help="walk depth from each test")
+    p_tests_for.add_argument("--json", action="store_true")
 
     p_stats = sub.add_parser("stats", help="show graph counts")
     p_stats.add_argument("--json", action="store_true")
@@ -124,23 +143,88 @@ def _cmd_init(args) -> int:
 def _cmd_index(args) -> int:
     graph = Graph(args.db)
     try:
-        summary = index_repository(graph, Path(args.path), now=args.now, force=args.force)
+        if args.workspace:
+            summaries = index_workspace(graph, Path(args.path), now=args.now, force=args.force)
+        else:
+            summaries = [index_repository(graph, Path(args.path), now=args.now, force=args.force).as_dict()]
     except (NotADirectoryError, OSError) as exc:
         print(f"cybergraph: {exc}", file=sys.stderr)
         print("next: cybergraph index <existing directory>", file=sys.stderr)
         return 2
     finally:
         graph.close()
-    data = summary.as_dict()
     if args.json:
-        _emit(data, True)
-    else:
+        _emit(summaries if args.workspace else summaries[0], True)
+        return 0
+    if not summaries:
+        print(f"no git repositories found under {Path(args.path).resolve()}")
+        return 1
+    for data in summaries:
         print(
             f"indexed {data['indexed']} of {data['files']} files in {data['repo']} "
             f"({data['unchanged']} unchanged, {data['nodes']} nodes, {data['edges']} edges)"
         )
-        print(f"next: cybergraph --db {args.db} stats")
+    print(f"next: cybergraph --db {args.db} stats")
     return 0
+
+
+def _cmd_detections(args) -> int:
+    graph = Graph(args.db)
+    try:
+        data = detections(graph, args.technique)
+    finally:
+        graph.close()
+    if args.json:
+        _emit(data, True)
+    else:
+        if not data["known"]:
+            print(f"unknown technique: {data['technique']}")
+            print("next: cybergraph query --kind technique")
+            return 1
+        print(f"{len(data['rules'])} rule(s) detect {data['technique']}")
+        for rule in data["rules"]:
+            print(f"  {_node_line(rule)}")
+    return 0 if data["known"] else 1
+
+
+def _cmd_uncovered(args) -> int:
+    graph = Graph(args.db)
+    try:
+        data = uncovered(graph, limit=args.limit)
+    finally:
+        graph.close()
+    if args.json:
+        _emit(data, True)
+    else:
+        print(
+            f"{data['uncovered']} of {data['modules']} modules are imported by no test "
+            f"(static lower bound)"
+        )
+        for item in data["items"]:
+            print(f"  {_node_line(item)}  ({item['functions']} definitions)")
+        if data["uncovered"] > data["shown"]:
+            print(f"  ... {data['uncovered'] - data['shown']} more, raise --limit")
+    return 0
+
+
+def _cmd_tests_for(args) -> int:
+    graph = Graph(args.db)
+    try:
+        data = tests_for(graph, args.key, max_depth=args.depth)
+    finally:
+        graph.close()
+    if args.json:
+        _emit(data, True)
+    else:
+        if not data["known"]:
+            print(f"unknown key: {data['key']}")
+            return 1
+        print(f"{len(data['tests'])} test(s) reach {data['key']}")
+        for test in data["tests"]:
+            print(f"  {test['name']}  {' -> '.join(test['via'])}")
+    if not data["known"]:
+        return 1
+    return 0 if data["tests"] else 1
 
 
 def _cmd_stats(args) -> int:
@@ -366,6 +450,9 @@ COMMANDS = {
     "paths": _cmd_paths,
     "impact": _cmd_impact,
     "select-tests": _cmd_select_tests,
+    "detections": _cmd_detections,
+    "uncovered": _cmd_uncovered,
+    "tests-for": _cmd_tests_for,
     "lens": _cmd_lens,
     "export": _cmd_export,
     "mcp": _cmd_mcp,

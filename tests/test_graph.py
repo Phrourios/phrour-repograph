@@ -139,3 +139,28 @@ def test_deleted_file_removes_its_nodes(graph: Graph, tmp_path: Path) -> None:
     index_repository(graph, root)
     assert graph.query(path="app/api.py") == []
     assert graph.get(file_key("demo", "app/api.py")) is None
+
+
+def test_replace_file_keeps_edges_of_another_repository_with_the_same_path(tmp_path):
+    """A relative path is not unique across repositories; edge deletion must be repo-scoped."""
+    graph = Graph(tmp_path / "graph.db")
+    path = "tests/test_same.py"
+
+    def add(repo: str) -> None:
+        nodes = [
+            Node("file", f"file:{repo}:{path}", "test_same.py", repo=repo, path=path),
+            Node("module", f"module:{repo}:tests.test_same", "tests.test_same", repo=repo, path=path),
+            Node("test", f"symbol:{repo}:{path}#t", "t", repo=repo, path=path),
+        ]
+        edges = [
+            Edge(f"file:{repo}:{path}", f"module:{repo}:tests.test_same", "defines", path=path),
+            Edge(f"symbol:{repo}:{path}#t", f"module:{repo}:tests.test_same", "tests", path=path),
+        ]
+        graph.replace_file(repo, path, "0" * 64, 1, "python", nodes, edges, "2026-11-28T00:00:00Z")
+
+    add("one")
+    add("two")
+    assert graph.neighbors("symbol:one:tests/test_same.py#t", "out", kinds=["tests"])
+    assert graph.neighbors("symbol:two:tests/test_same.py#t", "out", kinds=["tests"])
+    assert graph.file_record("one", path)["sha256"] == "0" * 64
+    graph.close()

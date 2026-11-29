@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -15,6 +16,7 @@ from pathlib import Path
 from .graph import Graph
 from .indexers import docs, infra, python_indexer, rules
 from .model import Edge, Node, repo_key
+from .modulemap import canonical_dotted
 
 SKIP_DIRS = {
     ".git",
@@ -75,22 +77,31 @@ def _secret_like(path: Path) -> bool:
 
 
 def _dotted(path: Path, root: Path) -> str | None:
-    if path.suffix != ".py":
-        return None
-    relative = path.relative_to(root).with_suffix("")
-    parts = list(relative.parts)
-    if parts and parts[-1] == "__init__":
-        parts = parts[:-1]
-    return ".".join(parts) if parts else None
+    return canonical_dotted(path.relative_to(root).as_posix())
 
 
 def iter_files(root: Path):
-    for path in sorted(root.rglob("*")):
-        if path.is_symlink() or not path.is_file():
-            continue
-        if any(part in SKIP_DIRS for part in path.relative_to(root).parts):
-            continue
-        yield path
+    """Walk the tree once, skipping build, VCS and nested-repository directories.
+
+    A child directory that holds its own `.git` is a separate repository: it is indexed on its own
+    with `--workspace`, never folded into this repository's file set.
+    """
+    for current, dirs, files in os.walk(root):
+        current_path = Path(current)
+        kept = []
+        for name in sorted(dirs):
+            child = current_path / name
+            if name in SKIP_DIRS or child.is_symlink():
+                continue
+            if (child / ".git").exists():
+                continue
+            kept.append(name)
+        dirs[:] = kept
+        for name in sorted(files):
+            path = current_path / name
+            if path.is_symlink() or not path.is_file():
+                continue
+            yield path
 
 
 def sha256_file(path: Path) -> str:
@@ -184,15 +195,20 @@ def index_repository(graph: Graph, root: Path, *, now: str | None = None, force:
 
 
 def index_workspace(graph: Graph, root: Path, *, now: str | None = None, force: bool = False) -> list[dict]:
-    """Index every child directory that is a git repository, or the root if it is one."""
+    """Index the root repository, when it is one, and every child git repository.
+
+    Nested repositories are never folded into the parent: each keeps its own name and keys, so a
+    query can tell which project an answer comes from.
+    """
     root = root.resolve()
+    if not root.is_dir():
+        raise NotADirectoryError(f"not a directory: {root}")
     summaries: list[Summary] = []
     if (root / ".git").exists():
         summaries.append(index_repository(graph, root, now=now, force=force))
-    else:
-        for child in sorted(root.iterdir()):
-            if child.is_dir() and (child / ".git").exists() and child.name not in SKIP_DIRS:
-                summaries.append(index_repository(graph, child, now=now, force=force))
+    for child in sorted(root.iterdir()):
+        if child.is_dir() and (child / ".git").exists() and child.name not in SKIP_DIRS:
+            summaries.append(index_repository(graph, child, now=now, force=force))
     return [summary.as_dict() for summary in summaries]
 
 

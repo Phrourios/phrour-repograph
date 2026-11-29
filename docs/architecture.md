@@ -29,7 +29,8 @@ prune: drop edges whose endpoints disappeared
     v
 SQLite: meta, nodes, edges, files
     |
-    +--> CLI  (init, index, stats, query, trace, paths, impact, select-tests, lens, export, mcp)
+    +--> CLI  (init, index, stats, query, trace, paths, impact, select-tests, detections,
+               tests-for, uncovered, lens, export, mcp)
     +--> MCP  (stdio JSON-RPC, five read-only tools)
     +--> SEF  (impact --record writes one evidence record)
 ```

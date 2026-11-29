@@ -42,6 +42,18 @@ def select(graph: Graph, changed_keys: list[str], max_depth: int = 3) -> list[di
     targets = set(changed_keys)
     if not targets:
         return []
+    # Tests reach modules, not individual symbols. A changed file or symbol therefore counts as
+    # reached when a test imports the module that holds it.
+    for key in list(targets):
+        node = graph.get(key)
+        if not node or not node.get("path") or not node.get("repo"):
+            continue
+        file_key = f"file:{node['repo']}:{node['path']}"
+        targets.add(file_key)
+        for item in graph.neighbors(file_key, "out"):
+            target = item["node"]
+            if target is not None and target["kind"] == "module":
+                targets.add(target["key"])
     selected: list[dict] = []
     for test in graph.query(kind="test", limit=100000):
         hit = _walk_from(graph, test["key"], targets, max_depth)
