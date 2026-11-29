@@ -1,7 +1,7 @@
 # AGENTS.md: CyberGraph
 
-This file covers `/home/tcrypt/Sec/CyberGraph` only. The workspace rules in
-`/home/tcrypt/Sec/AGENTS.md` still apply.
+This file covers this repository (`CyberGraph/` in the workspace) only. The workspace
+rules in `../AGENTS.md` still apply.
 
 ## Before you change code
 

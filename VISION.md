@@ -21,7 +21,7 @@ the same file?
 **Horizon 1, the code and infrastructure graph (now).** Index Python repositories, Dockerfiles,
 compose files, Kubernetes manifests, Terraform, Sigma and YARA rules and Markdown into SQLite.
 Answer queries, walks and change impact. Produce SEF records. Expose the same answers over CLI and
-MCP. Prove it on this workspace and on the lab repositories in `/home/tcrypt/Sec`.
+MCP. Prove it on this workspace and on the lab repositories in the research workspace.
 
 **Horizon 2, the deeper infrastructure graph.** Move the YAML and Terraform readers from a line
 parser to a real grammar, add cloud inventory and identity sources, and link rules to the services
@@ -60,7 +60,7 @@ and the identity that calls it. Still SQLite, still no execution, still no model
   names that test. A miss on the fixture suite fails the build.
 - Explainability: every impacted node is reachable by replaying its `via` chain from a changed
   key. A chain that does not replay fails a test.
-- Cost: indexing 1000 Python files finishes in under 60 seconds on omarchy and under 200 MB RSS.
+- Cost: indexing 1000 Python files finishes in under 60 seconds on the development workstation and under 200 MB RSS.
   A run over that budget is a regression.
 - Stability: an ontology change bumps `ONTOLOGY_VERSION` and adds a test. A kind used without a
   bump fails the build.
