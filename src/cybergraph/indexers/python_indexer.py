@@ -10,6 +10,7 @@ import ast
 from pathlib import Path
 
 from ..model import Edge, Node, module_key, symbol_key
+from ..modulemap import canonical_dotted
 from . import Context
 
 NAME = "python"
@@ -20,11 +21,7 @@ def matches(path: Path) -> bool:
 
 
 def _dotted(path: Path, root: Path) -> str | None:
-    relative = path.relative_to(root).with_suffix("")
-    parts = list(relative.parts)
-    if parts and parts[-1] == "__init__":
-        parts = parts[:-1]
-    return ".".join(parts) if parts else None
+    return canonical_dotted(path.relative_to(root).as_posix())
 
 
 def _is_test_file(relative: str) -> bool:

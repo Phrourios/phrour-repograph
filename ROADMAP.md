@@ -21,19 +21,18 @@ Check: `python3 -m pytest -q` passes offline.
 
 ## Next
 
-1. **Deterministic GraphRAG-free queries.** Named query recipes that answer common review
-   questions from SQL alone: "services reachable from this module", "rules that detect this
-   technique", "tests for this changed file". Each recipe is a function with a golden test.
-3. **More languages.** Start with one, chosen by the first real need. A tree-sitter grammar is
+1. **More languages.** Start with one, chosen by the first real need. A tree-sitter grammar is
    optional; a stdlib-only parser is preferred while it holds. The indexer contract does not
    change.
-4. **Web lens.** Map HTTP routes, handlers and middleware to `service` and `port` nodes, and
+2. **Web lens.** Map HTTP routes, handlers and middleware to `service` and `port` nodes, and
    mark entrypoint functions. Needs the infra indexer first.
-5. **Watch mode.** Re-index changed files on a filesystem event, reusing the hash skip. Ship it
+3. **Graph snapshots.** Record one snapshot per index run and a `compare` command that names
+   added, removed and changed nodes and edges between two snapshots.
+4. **Watch mode.** Re-index changed files on a filesystem event, reusing the hash skip. Ship it
    only if it stays under the cost budget in VISION.
-6. **Indexer test bar.** Every indexer keeps a fixture test that proves the nodes and edges it
+5. **Indexer test bar.** Every indexer keeps a fixture test that proves the nodes and edges it
    emits, including the negative case where `matches` must return false.
-7. **Record hardening.** A validator run against `../security-evidence-schema` in the test
+6. **Record hardening.** A validator run against `../security-evidence-schema` in the test
    suite, so a broken record fails CI and not a reader.
 
 ## Open decisions

@@ -113,10 +113,22 @@ class Graph:
         edges: Iterable[Edge],
         now: str,
     ) -> None:
-        """Replace everything one file contributed, in one transaction."""
+        """Replace everything one file contributed, in one transaction.
+
+        Edges are deleted by their source key, never by their path alone: a path such as
+        `tests/test_cli.py` exists in many repositories, and a path-wide delete would wipe the
+        edges of every other repository that uses the same relative path.
+        """
         with self.conn:
+            own = [row[0] for row in self.conn.execute(
+                "SELECT key FROM nodes WHERE repo=? AND path=?", (repo, path)
+            )]
+            if own:
+                placeholders = ",".join("?" for _ in own)
+                self.conn.execute(
+                    f"DELETE FROM edges WHERE src IN ({placeholders})", own
+                )
             self.conn.execute("DELETE FROM nodes WHERE repo=? AND path=?", (repo, path))
-            self.conn.execute("DELETE FROM edges WHERE path=?", (path,))
             for node in nodes:
                 self.upsert_node(node)
             for edge in edges:
@@ -130,9 +142,14 @@ class Graph:
 
     def remove_file(self, repo: str, path: str) -> None:
         with self.conn:
+            own = [row[0] for row in self.conn.execute(
+                "SELECT key FROM nodes WHERE repo=? AND path=?", (repo, path)
+            )]
+            if own:
+                placeholders = ",".join("?" for _ in own)
+                self.conn.execute(f"DELETE FROM edges WHERE src IN ({placeholders})", own)
             self.conn.execute("DELETE FROM files WHERE repo=? AND path=?", (repo, path))
             self.conn.execute("DELETE FROM nodes WHERE repo=? AND path=?", (repo, path))
-            self.conn.execute("DELETE FROM edges WHERE path=?", (path,))
 
     def _prune(self, path: str | None = None) -> None:
         if path is None:
