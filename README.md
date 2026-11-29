@@ -203,3 +203,9 @@ Phrourios Security builds security operations you can prove. This project is par
 ## License
 
 Apache-2.0. See `LICENSE`.
+
+## Contact
+
+- Project contact: [contact@phrourios.com](mailto:contact@phrourios.com).
+- Security issues: see [SECURITY.md](SECURITY.md), or email
+  [security@phrourios.com](mailto:security@phrourios.com). Do not open a public issue.
