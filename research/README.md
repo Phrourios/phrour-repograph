@@ -46,6 +46,25 @@ ontology behind one stable store with a CLI and an MCP face, using only the stan
 Everything is measured on the repositories in `/home/tcrypt/Sec` and on synthetic fixtures in
 `tests/`.
 
+## Results so far
+
+Status: prototype, 2026-11-28. No published study yet. These are the measured facts.
+
+- The workspace in `/home/tcrypt/Sec` indexes in 0.28 s: 12 repositories, 318 files, 1,384 nodes,
+  2,602 edges, 690 `tests` edges.
+- `select-tests` on a real change (`src/patchscope/diff.py`) selects 8 tests, each with the key
+  chain test -> module.
+- `impact --since HEAD~1` on the CyberGraph repository writes a SEF record the schema validator
+  accepts, with changed files, affected nodes and three limitations.
+
+Two defects this run found and fixed, both caught by running on real repositories:
+
+- Module keys came from paths, so `import pkg.mod` never matched a `src/pkg/mod.py` file and no
+  test edge was created. Canonical names now strip `src/` and `lib/`.
+- Replacing one file deleted edges by relative path, which wiped the edges of every repository
+  that used the same path (`tests/test_cli.py` exists in four). Edges are now deleted by source
+  key, and a regression test covers it.
+
 ## What would falsify it
 
 - An impacted node that no reviewer agrees depends on the change, on a hand-labelled set. That
