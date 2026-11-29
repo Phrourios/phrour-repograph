@@ -1,3 +1,16 @@
+<!-- phrourios:header:start -->
+<p align="center"><img src="assets/banner.svg" alt="CyberGraph banner" width="100%"></p>
+
+<p align="center">
+  <img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-4FD6CF">
+  <img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-3776AB">
+  <img alt="SEF 1.0" src="https://img.shields.io/badge/SEF-1.0-4FD6CF">
+  <img alt="Status: v0.1_scaffold" src="https://img.shields.io/badge/status-v0.1_scaffold-6F7C80">
+</p>
+<!-- phrourios:header:end -->
+
+
+
 # CyberGraph
 
 A persistent cybersecurity graph of code and infrastructure, with deterministic queries.
@@ -7,6 +20,30 @@ in the path.
 
 Status: v0.1.0 scaffold. The Python, infrastructure, detection rule and document indexers, the
 graph store, change impact, test selection, CLI and MCP server work.
+
+<!-- phrourios:getting-started:start -->
+<!-- phrourios:glance:start -->
+## At a glance
+
+| | |
+| --- | --- |
+| Input | A repository tree |
+| Output | SQLite graph and deterministic query results |
+| Engine | `cybergraph` 0.1.0 |
+| License | Apache-2.0 |
+<!-- phrourios:glance:end -->
+
+## Getting started
+
+Requires Python 3.11 or later. The project has no runtime dependencies.
+
+```bash
+python3 -m pip install -e .
+cybergraph --version
+cybergraph --help
+```
+
+<!-- phrourios:getting-started:end -->
 
 ## Research question
 
@@ -43,7 +80,7 @@ that stay the same from run to run and from agent to agent?
   `2025-03-26` or `2025-06-18`, with five read-only tools. See below.
 - Workspace indexing: `index --workspace` indexes the root repository and every child git
   repository as separate names, and never folds a nested repository into its parent.
-- Measured on 2026-11-28 on omarchy: 12 repositories, 318 files, 1384 nodes and 2602 edges in
+- Measured on 2026-11-28 on the development workstation: 12 repositories, 318 files, 1384 nodes and 2602 edges in
   0.28 s.
 
 ## What does not work yet
@@ -143,6 +180,25 @@ for every reader.
   in any answer.
 - Depth bounds the walk. A dependency beyond the requested depth is invisible.
 - Results depend on the git ref you diff against.
+
+
+
+
+
+<!-- phrourios:standards:start -->
+## Standards and references
+
+- [tree-sitter](https://tree-sitter.github.io/tree-sitter/), Incremental parsing for source code.
+- [SQLite](https://sqlite.org/), The embedded database used for the graph store.
+- [Model Context Protocol](https://modelcontextprotocol.io/), The agent interface exposed by the MCP server.
+<!-- phrourios:standards:end -->
+
+<!-- phrourios:footer:start -->
+## Part of Phrourios Security
+
+Phrourios Security builds security operations you can prove. This project is part of the
+[Phrourios portfolio](https://github.com/Phrourios). Every result carries evidence, limits and a reproduction command.
+<!-- phrourios:footer:end -->
 
 ## License
 

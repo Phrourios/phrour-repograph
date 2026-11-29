@@ -9,7 +9,7 @@ description = "Persistent cybersecurity code and infrastructure graph with deter
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "Apache-2.0" }
-authors = [{ name = "Soteria Security" }]
+authors = [{ name = "Phrourios Security" }]
 dependencies = []
 
 [project.scripts]
@@ -19,5 +19,6 @@ cybergraph = "cybergraph.cli:main"
 where = ["src"]
 
 [tool.pytest.ini_options]
+pythonpath = ["src"]
 testpaths = ["tests"]
 addopts = "-q"
