@@ -12,7 +12,7 @@ CyberGraph has no release yet. Until 0.1, only the default branch receives fixes
 Use GitHub private vulnerability reporting: open the repository's **Security** tab and choose
 **Report a vulnerability**. Do not open a public issue or discussion.
 
-If you cannot use GitHub, email contact@phrourios.com with "CyberGraph security" in the
+If you cannot use GitHub, email security@phrourios.com with "CyberGraph security" in the
 subject. Phrourios Security, the project's steward, handles these reports.
 
 Include the affected component and commit or version, reproduction steps, and the expected

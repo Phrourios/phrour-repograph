@@ -80,7 +80,7 @@ that stay the same from run to run and from agent to agent?
   `2025-03-26` or `2025-06-18`, with five read-only tools. See below.
 - Workspace indexing: `index --workspace` indexes the root repository and every child git
   repository as separate names, and never folds a nested repository into its parent.
-- Measured on 2026-11-28 on omarchy: 12 repositories, 318 files, 1384 nodes and 2602 edges in
+- Measured on 2026-11-28 on the development workstation: 12 repositories, 318 files, 1384 nodes and 2602 edges in
   0.28 s.
 
 ## What does not work yet

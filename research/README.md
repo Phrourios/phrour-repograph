@@ -43,14 +43,14 @@ ontology behind one stable store with a CLI and an MCP face, using only the stan
 6. Emit a SEF 1.0 record so the answer carries the indexed file set hash, its evidence and its
    limitations.
 
-Everything is measured on the repositories in `/home/tcrypt/Sec` and on synthetic fixtures in
+Everything is measured on the repositories in the research workspace and on synthetic fixtures in
 `tests/`.
 
 ## Results so far
 
 Status: prototype, 2026-11-28. No published study yet. These are the measured facts.
 
-- The workspace in `/home/tcrypt/Sec` indexes in 0.28 s: 12 repositories, 318 files, 1,384 nodes,
+- The research workspace indexes in 0.28 s: 12 repositories, 318 files, 1,384 nodes,
   2,602 edges, 690 `tests` edges.
 - `select-tests` on a real change (`src/patchscope/diff.py`) selects 8 tests, each with the key
   chain test -> module.
