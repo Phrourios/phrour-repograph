@@ -44,7 +44,7 @@ that stay the same from run to run and from agent to agent?
 - Workspace indexing: `index --workspace` indexes the root repository and every child git
   repository as separate names, and never folds a nested repository into its parent.
 - Measured on 2026-11-28 on omarchy: 12 repositories, 318 files, 1384 nodes and 2602 edges in
-  0.31 s.
+  0.28 s.
 
 ## What does not work yet
 
