@@ -1,0 +1,141 @@
+"""Graph store and Python indexer tests. Offline, tmp_path only."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from cybergraph.graph import Graph  # noqa: E402
+from cybergraph.index import index_repository  # noqa: E402
+from cybergraph.model import Edge, Node, file_key, repo_key, symbol_key  # noqa: E402
+
+
+@pytest.fixture()
+def graph(tmp_path: Path) -> Graph:
+    store = Graph(tmp_path / "graph.db")
+    yield store
+    store.close()
+
+
+def write(root: Path, relative: str, text: str) -> Path:
+    path = root / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def test_node_and_edge_validation() -> None:
+    with pytest.raises(ValueError):
+        Node(kind="nonsense", key="x", name="x")
+    with pytest.raises(ValueError):
+        Edge(src="a", dst="b", kind="nonsense")
+    with pytest.raises(ValueError):
+        Edge(src="a", dst="b", kind="calls", confidence=2)
+
+
+def test_upsert_query_and_neighbors(graph: Graph) -> None:
+    a = Node(kind="function", key="symbol:r:a.py#a", name="a", repo="r", path="a.py")
+    b = Node(kind="function", key="symbol:r:b.py#b", name="b", repo="r", path="b.py")
+    graph.upsert_node(a)
+    graph.upsert_node(b)
+    graph.upsert_edge(Edge(src=a.key, dst=b.key, kind="calls", path="a.py"))
+    graph.upsert_edge(Edge(src=a.key, dst=b.key, kind="calls", path="a.py"))  # idempotent
+
+    assert graph.get(a.key)["name"] == "a"
+    assert [row["name"] for row in graph.query(kind="function")] == ["a", "b"]
+    assert [row["name"] for row in graph.query(name="a")] == ["a"]
+    neighbors = graph.neighbors(a.key)
+    assert len(neighbors) == 1
+    assert neighbors[0]["node"]["key"] == b.key
+    assert graph.neighbors(b.key, "in")[0]["node"]["key"] == a.key
+    assert graph.walk(a.key, depth=2)[0]["depth"] == 1
+    assert graph.paths(a.key, b.key) == [[a.key, b.key]]
+    assert graph.stats()["nodes"]["function"] == 2
+
+
+def test_replace_file_drops_stale_nodes(graph: Graph) -> None:
+    node = Node(kind="function", key="k", name="old", repo="r", path="a.py")
+    graph.replace_file("r", "a.py", "h1", 10, "python", [node], [], "2026-11-28T00:00:00Z")
+    graph.replace_file("r", "a.py", "h2", 10, "python", [], [], "2026-11-28T00:00:00Z")
+    assert graph.get("k") is None
+    assert graph.file_record("r", "a.py")["sha256"] == "h2"
+
+
+def test_prune_removes_orphan_edges(graph: Graph) -> None:
+    graph.upsert_edge(Edge(src="missing-a", dst="missing-b", kind="calls"))
+    assert graph.prune() == 1
+    assert graph.export()["edges"] == []
+
+
+def make_repo(root: Path) -> Path:
+    write(root, "app/__init__.py", "")
+    write(
+        root,
+        "app/auth.py",
+        "def login(user):\n    return check(user)\n\n"
+        "def check(user):\n    return user == 'admin'\n",
+    )
+    write(
+        root,
+        "app/api.py",
+        "from app.auth import login\n\n"
+        "def handle():\n    return login('x')\n",
+    )
+    write(
+        root,
+        "tests/test_api.py",
+        "from app.api import handle\n\n"
+        "def test_handle():\n    assert handle() is not None\n",
+    )
+    write(root, ".env", "AWS_SECRET_ACCESS_KEY=super-secret-value\n")
+    return root
+
+
+def test_index_repository_end_to_end(graph: Graph, tmp_path: Path) -> None:
+    root = make_repo(tmp_path / "demo")
+    summary = index_repository(graph, root)
+    assert summary.files == 4
+    assert summary.skipped_secret == 1
+    assert summary.indexed == 4
+
+    modules = {row["key"] for row in graph.query(kind="module")}
+    assert "module:demo:app.auth" in modules
+    assert "module:demo:app.api" in modules
+
+    functions = {row["name"] for row in graph.query(kind="function")}
+    assert {"login", "check", "handle"} <= functions
+
+    tests = graph.query(kind="test")
+    assert [row["name"] for row in tests] == ["test_handle"]
+    test_edges = graph.neighbors(tests[0]["key"], "out", ["tests"])
+    assert test_edges and test_edges[0]["node"]["key"] == "module:demo:app.api"
+
+    imports = graph.neighbors("module:demo:app.api", "out", ["imports"])
+    assert imports[0]["node"]["key"] == "module:demo:app.auth"
+
+    assert all("super-secret-value" not in str(node) for node in graph.export()["nodes"])
+
+
+def test_incremental_index_skips_unchanged(graph: Graph, tmp_path: Path) -> None:
+    root = make_repo(tmp_path / "demo")
+    first = index_repository(graph, root, now="2026-11-28T00:00:00Z")
+    second = index_repository(graph, root, now="2026-11-28T00:00:00Z")
+    assert first.indexed == 4
+    assert second.indexed == 0 and second.unchanged == 4
+
+    write(root, "app/auth.py", "def login(user):\n    return True\n")
+    third = index_repository(graph, root, now="2026-11-28T00:00:00Z")
+    assert third.indexed == 1 and third.unchanged == 3
+
+
+def test_deleted_file_removes_its_nodes(graph: Graph, tmp_path: Path) -> None:
+    root = make_repo(tmp_path / "demo")
+    index_repository(graph, root)
+    (root / "app" / "api.py").unlink()
+    index_repository(graph, root)
+    assert graph.query(path="app/api.py") == []
+    assert graph.get(file_key("demo", "app/api.py")) is None

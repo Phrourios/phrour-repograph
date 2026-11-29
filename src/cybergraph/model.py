@@ -1,0 +1,137 @@
+"""Graph entities and the fixed vocabularies.
+
+The ontology is code, not configuration. A new node or edge kind is a schema change: bump
+`ONTOLOGY_VERSION`, add it here, add a test, and say what reads it.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+ONTOLOGY_VERSION = "0.1"
+
+NODE_KINDS = {
+    "repository",
+    "file",
+    "module",
+    "class",
+    "function",
+    "test",
+    "doc",
+    "policy",
+    "service",
+    "container",
+    "image",
+    "host",
+    "network",
+    "port",
+    "rule",
+    "technique",
+    "dependency",
+    "vulnerability",
+    "control",
+    "identity",
+    "device",
+    "firmware",
+}
+
+EDGE_KINDS = {
+    "contains",
+    "defines",
+    "imports",
+    "calls",
+    "references",
+    "tests",
+    "exposes",
+    "depends_on",
+    "detects",
+    "documents",
+    "affects",
+    "owns",
+}
+
+PROVENANCE = {"observed", "inferred"}
+
+SECURITY_KINDS = {"rule", "control", "vulnerability", "identity", "service", "technique"}
+
+
+@dataclass(frozen=True)
+class Node:
+    """One entity. `key` is stable across runs and unique in the graph."""
+
+    kind: str
+    key: str
+    name: str
+    repo: str = ""
+    path: str | None = None
+    line: int | None = None
+    attrs: dict = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if self.kind not in NODE_KINDS:
+            raise ValueError(f"unknown node kind: {self.kind}")
+        if not self.key:
+            raise ValueError("node key is empty")
+
+    def as_row(self) -> dict:
+        return {
+            "key": self.key,
+            "kind": self.kind,
+            "name": self.name,
+            "repo": self.repo,
+            "path": self.path,
+            "line": self.line,
+            "attrs": dict(self.attrs),
+        }
+
+
+@dataclass(frozen=True)
+class Edge:
+    """A directed relationship. Inferred edges are always labelled as such."""
+
+    src: str
+    dst: str
+    kind: str
+    provenance: str = "observed"
+    confidence: float = 1.0
+    path: str | None = None
+    line: int | None = None
+    attrs: dict = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if self.kind not in EDGE_KINDS:
+            raise ValueError(f"unknown edge kind: {self.kind}")
+        if self.provenance not in PROVENANCE:
+            raise ValueError(f"unknown provenance: {self.provenance}")
+        if not 0.0 <= self.confidence <= 1.0:
+            raise ValueError("confidence must be between 0 and 1")
+        if not self.src or not self.dst:
+            raise ValueError("edge endpoints are empty")
+
+    def as_row(self) -> dict:
+        return {
+            "src": self.src,
+            "dst": self.dst,
+            "kind": self.kind,
+            "provenance": self.provenance,
+            "confidence": self.confidence,
+            "path": self.path,
+            "line": self.line,
+            "attrs": dict(self.attrs),
+        }
+
+
+def file_key(repo: str, path: str) -> str:
+    return f"file:{repo}:{path}"
+
+
+def symbol_key(repo: str, path: str, qualname: str) -> str:
+    return f"symbol:{repo}:{path}#{qualname}"
+
+
+def module_key(repo: str, dotted: str) -> str:
+    return f"module:{repo}:{dotted}"
+
+
+def repo_key(repo: str) -> str:
+    return f"repo:{repo}"
