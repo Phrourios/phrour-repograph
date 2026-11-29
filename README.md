@@ -9,6 +9,8 @@
 </p>
 <!-- phrourios:header:end -->
 
+
+
 # CyberGraph
 
 A persistent cybersecurity graph of code and infrastructure, with deterministic queries.
@@ -20,6 +22,17 @@ Status: v0.1.0 scaffold. The Python, infrastructure, detection rule and document
 graph store, change impact, test selection, CLI and MCP server work.
 
 <!-- phrourios:getting-started:start -->
+<!-- phrourios:glance:start -->
+## At a glance
+
+| | |
+| --- | --- |
+| Input | A repository tree |
+| Output | SQLite graph and deterministic query results |
+| Engine | `cybergraph` 0.1.0 |
+| License | Apache-2.0 |
+<!-- phrourios:glance:end -->
+
 ## Getting started
 
 Requires Python 3.11 or later. The project has no runtime dependencies.
@@ -167,6 +180,10 @@ for every reader.
   in any answer.
 - Depth bounds the walk. A dependency beyond the requested depth is invisible.
 - Results depend on the git ref you diff against.
+
+
+
+
 
 <!-- phrourios:standards:start -->
 ## Standards and references
