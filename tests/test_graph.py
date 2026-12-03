@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from phrour_repograph.graph import Graph  # noqa: E402
 from phrour_repograph.index import index_repository  # noqa: E402
-from phrour_repograph.model import Edge, Node, file_key, repo_key, symbol_key  # noqa: E402
+from phrour_repograph.model import Edge, Node, file_key  # noqa: E402
 
 
 @pytest.fixture()

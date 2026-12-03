@@ -5,11 +5,17 @@ PhrourRepograph is a Python 3.11 project with a `src/` layout and no runtime dep
 ## Local setup
 
 ```bash
+git clone --recurse-submodules <this repo>
 python3 -m venv .venv
 . .venv/bin/activate
-python3 -m pip install -e . pytest
+python3 -m pip install -e . pytest jsonschema
 python3 -m pytest -q
 ```
+
+`vendor/sef` is a git submodule holding the Security Evidence Format 1.0 schema. If the clone is
+already made: `git submodule update --init`. `tests/test_sef_schema.py` fails with that exact
+advice when the directory is empty, so a missing checkout never looks like a code fault. The
+schema repo is private in the `Phrourios` org; CI clones it with the workflow's own read token.
 
 The suite is offline. Tests that need a repository use `tmp_path` and build it there. Tests
 that need git skip when `git` is not on `PATH`.
