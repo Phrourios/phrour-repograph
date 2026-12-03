@@ -31,22 +31,3 @@ jobs:
           name: dist
           path: dist/
 
-  publish:
-    # PyPI Trusted Publishing (OIDC). The pypi environment is protected:
-    # required reviewer plus the main branch restriction are configured in
-    # repository settings, so a tag alone cannot ship a package.
-    needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
-    environment: probe
-    permissions:
-      contents: read
-      id-token: write # OIDC for trusted publishing and PEP 740 attestations
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: dist
-          path: dist/
-      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
-        with:
-          attestations: true # PEP 740 provenance, verifiable with pypi-attestations
