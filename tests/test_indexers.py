@@ -15,9 +15,9 @@ SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from cybergraph.graph import Graph  # noqa: E402
-from cybergraph.index import index_repository  # noqa: E402
-from cybergraph.indexers import docs, rules  # noqa: E402
+from phrour_repograph.graph import Graph  # noqa: E402
+from phrour_repograph.index import index_repository  # noqa: E402
+from phrour_repograph.indexers import docs, rules  # noqa: E402
 
 APP = "def main():\n    return 0\n"
 
@@ -381,7 +381,7 @@ def test_terraform_resources_references_and_image(tmp_path):
 
 
 def test_infra_matches_is_strict(tmp_path):
-    from cybergraph.indexers import infra
+    from phrour_repograph.indexers import infra
 
     root = tmp_path / "repo"
     root.mkdir()

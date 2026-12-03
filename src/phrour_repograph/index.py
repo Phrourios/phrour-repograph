@@ -31,7 +31,7 @@ SKIP_DIRS = {
     ".pytest_cache",
     ".mypy_cache",
     ".ruff_cache",
-    ".cybergraph",
+    ".phrour-repograph",
     "target",
 }
 SECRET_NAMES = {".env", ".env.local", ".env.production", "id_rsa", "id_ed25519", "id_ecdsa"}

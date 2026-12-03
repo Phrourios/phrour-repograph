@@ -1,5 +1,5 @@
 <!-- phrourios:header:start -->
-<p align="center"><img src="assets/banner.svg" alt="CyberGraph banner" width="100%"></p>
+<p align="center"><img src="assets/banner.svg" alt="PhrourRepograph banner" width="100%"></p>
 
 <p align="center">
   <img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-4FD6CF">
@@ -11,10 +11,10 @@
 
 
 
-# CyberGraph
+# PhrourRepograph
 
 A persistent cybersecurity graph of code and infrastructure, with deterministic queries.
-CyberGraph indexes a repository into SQLite once, then answers three questions from the same
+PhrourRepograph indexes a repository into SQLite once, then answers three questions from the same
 graph: what does this change reach, which tests cover it, and which security-relevant node sits
 in the path.
 
@@ -29,7 +29,7 @@ graph store, change impact, test selection, CLI and MCP server work.
 | --- | --- |
 | Input | A repository tree |
 | Output | SQLite graph and deterministic query results |
-| Engine | `cybergraph` 0.1.0 |
+| Engine | `phrour-repograph` 0.1.0 |
 | License | Apache-2.0 |
 <!-- phrourios:glance:end -->
 
@@ -39,8 +39,8 @@ Requires Python 3.11 or later. The project has no runtime dependencies.
 
 ```bash
 python3 -m pip install -e .
-cybergraph --version
-cybergraph --help
+phrour-repograph --version
+phrour-repograph --help
 ```
 
 <!-- phrourios:getting-started:end -->
@@ -109,19 +109,19 @@ python3 -m pytest -q
 Then, from a repository you want in the graph:
 
 ```bash
-cybergraph --db .cybergraph/graph.db init
-cybergraph --db .cybergraph/graph.db index .
-cybergraph --db .cybergraph/graph.db index /home/me/work --workspace
-cybergraph --db .cybergraph/graph.db stats --json
-cybergraph --db .cybergraph/graph.db query --kind function --name parse --json
-cybergraph --db .cybergraph/graph.db trace 'module:repo:pkg.auth' --depth 2 --json
-cybergraph --db .cybergraph/graph.db impact . --since HEAD~1 --json
-cybergraph --db .cybergraph/graph.db impact . --files src/auth.py --json --record impact.sef.json
-cybergraph --db .cybergraph/graph.db select-tests . --files src/auth.py --json
-cybergraph --db .cybergraph/graph.db detections T1071.001 --json
-cybergraph --db .cybergraph/graph.db tests-for file:myrepo:src/auth.py --json
-cybergraph --db .cybergraph/graph.db uncovered --limit 20
-cybergraph --db .cybergraph/graph.db lens --json
+phrour-repograph --db .phrour-repograph/graph.db init
+phrour-repograph --db .phrour-repograph/graph.db index .
+phrour-repograph --db .phrour-repograph/graph.db index /home/me/work --workspace
+phrour-repograph --db .phrour-repograph/graph.db stats --json
+phrour-repograph --db .phrour-repograph/graph.db query --kind function --name parse --json
+phrour-repograph --db .phrour-repograph/graph.db trace 'module:repo:pkg.auth' --depth 2 --json
+phrour-repograph --db .phrour-repograph/graph.db impact . --since HEAD~1 --json
+phrour-repograph --db .phrour-repograph/graph.db impact . --files src/auth.py --json --record impact.sef.json
+phrour-repograph --db .phrour-repograph/graph.db select-tests . --files src/auth.py --json
+phrour-repograph --db .phrour-repograph/graph.db detections T1071.001 --json
+phrour-repograph --db .phrour-repograph/graph.db tests-for file:myrepo:src/auth.py --json
+phrour-repograph --db .phrour-repograph/graph.db uncovered --limit 20
+phrour-repograph --db .phrour-repograph/graph.db lens --json
 ```
 
 Every command that prints a result takes `--json`. Exit codes: `0` success, `1` a finding the
@@ -131,7 +131,7 @@ existing database.
 
 ## MCP server
 
-`cybergraph --db PATH mcp` or `python -m cybergraph.mcp --db PATH` speaks MCP on stdin and
+`phrour-repograph --db PATH mcp` or `python -m phrour-repograph.mcp --db PATH` speaks MCP on stdin and
 stdout. Logs never go to stdout.
 
 Methods: `initialize`, `notifications/initialized`, `ping`, `tools/list`, `tools/call`. Unknown
@@ -161,8 +161,8 @@ provenance of `observed` or `inferred` plus a confidence: `contains`, `defines`,
 
 ## Boundary with ExploitGraph
 
-CyberGraph owns the code and infrastructure graph, change impact and test selection. ExploitGraph
-owns reachability and exploitability of vulnerabilities. CyberGraph may carry a `vulnerability`
+PhrourRepograph owns the code and infrastructure graph, change impact and test selection. ExploitGraph
+owns reachability and exploitability of vulnerabilities. PhrourRepograph may carry a `vulnerability`
 node and an `affects` edge because the ontology is shared, but it does not decide whether a flaw
 is exploitable. If a feature could sit in both, fix the row in `../docs/boundaries.md` first.
 

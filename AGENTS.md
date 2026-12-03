@@ -1,13 +1,13 @@
-# AGENTS.md: CyberGraph
+# AGENTS.md: PhrourRepograph
 
-This file covers this repository (`CyberGraph/` in the workspace) only. The workspace
+This file covers this repository (`PhrourRepograph/` in the workspace) only. The workspace
 rules in `../AGENTS.md` still apply.
 
 ## Before you change code
 
 1. Run `python3 -m pytest -q` first and know the baseline. Report the real output, including red
    tests, and do not describe an unrun check as passing.
-2. Read `src/cybergraph/model.py` before touching any kind. The ontology is code.
+2. Read `src/phrour-repograph/model.py` before touching any kind. The ontology is code.
 3. Read `docs/architecture.md` before changing the pipeline or the store.
 
 ## Rules for this project

@@ -16,8 +16,8 @@ from .graph import Graph
 from .impact import Impact
 from .index import now_iso
 
-ENGINE = "cybergraph-impact"
-PROJECT = "cybergraph"
+ENGINE = "phrour-repograph-impact"
+PROJECT = "phrour-repograph"
 
 SEVERITY = {
     "vulnerability": "high",
@@ -63,8 +63,8 @@ def _slug(text: str) -> str:
 
 
 def _record_id(repo: str, subject_hash: str) -> str:
-    candidate = f"cybergraph-{_slug(repo)}-{subject_hash[:8]}"
-    return candidate[:64] if len(candidate) >= 3 else f"cybergraph-{candidate}"
+    candidate = f"phrour-repograph-{_slug(repo)}-{subject_hash[:8]}"
+    return candidate[:64] if len(candidate) >= 3 else f"phrour-repograph-{candidate}"
 
 
 def _location(node: dict) -> str:
@@ -168,7 +168,7 @@ def build_record(
             "type": "dataset",
             "sha256": subject_hash,
             "name": subject_name,
-            "format": "cybergraph-index",
+            "format": "phrour-repograph-index",
             "size_bytes": len(graph.index_records(repo)),
         },
         "findings": findings,
@@ -176,7 +176,7 @@ def build_record(
         "limitations": limitations,
         "reproduction": {
             "command": command
-            or f"cybergraph impact {repo} --since {since or 'HEAD'} --json --record impact.sef.json",
+            or f"phrour-repograph impact {repo} --since {since or 'HEAD'} --json --record impact.sef.json",
             "inputs": list(impact.changed_files),
         },
         "details": {
