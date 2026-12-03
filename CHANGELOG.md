@@ -29,6 +29,13 @@ All notable changes to this project are documented here. The format follows
   directories keep the bare name; `--repo` still overrides. `impact`, `select-tests` and the
   MCP `analyze_change` resolve the same identity, so CLI and MCP answers agree. `stats
   --json` gains `repos`: every repository in the database with its node and file counts.
+- `impact` and `select-tests` are read-only by default: they open the database read-only
+  and write nothing, so two runs leave the file byte-identical. A changed file makes them
+  warn on stderr and answer `"stale_index": true` in `--json`. `--refresh` opts back into
+  indexing first. `--no-index` is a deprecated no-op (kept one minor, `DeprecationWarning`).
+  A missing database exits 4 naming the `index` command; the MCP server reads the store the
+  same way and no longer touches it. `select-tests --json` now answers
+  `{"tests": [...], "stale_index": bool}` instead of a bare array.
 - Store schema v2 (`PRAGMA user_version`, mapped to the ontology): stores written by 0.1.x
   are refused by name with the rebuild hint instead of loading half-understood. One bump
   covers the ontology 0.2 kinds and the identity change.

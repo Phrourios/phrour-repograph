@@ -448,7 +448,13 @@ def serve(db_path: str | Path | None = None, *, db: str | Path | None = None, st
         target = _default_db()
     source = stdin or sys.stdin
     sink = stdout or sys.stdout
-    graph = Graph(target)
+    try:
+        graph = Graph.open_readonly(target)
+    except FileNotFoundError:
+        raise SystemExit(
+            f"phrour-repograph: no database at {target}; create it with: "
+            f"phrour-repograph --db {target} index PATH"
+        )
     try:
         for line in source:
             line = line.strip()
