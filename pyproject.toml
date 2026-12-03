@@ -16,6 +16,12 @@ dependencies = []
 [project.scripts]
 phrour-repograph = "phrour_repograph.cli:main"
 
+[project.urls]
+Homepage = "https://phrourios.com"
+Source = "https://github.com/Phrourios/phrour-repograph"
+Issues = "https://github.com/Phrourios/phrour-repograph/issues"
+Changelog = "https://github.com/Phrourios/phrour-repograph/blob/HEAD/CHANGELOG.md"
+
 [tool.setuptools.packages.find]
 where = ["src"]
 
