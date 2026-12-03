@@ -72,6 +72,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="index every child git repository under the path as its own repo",
     )
+    p_index.add_argument("--verbose", action="store_true", help="list per-file parse errors")
 
     p_det = sub.add_parser("detections", help="rules that detect one technique")
     p_det.add_argument("technique", help="a MITRE id such as T1059, or a full technique key")
@@ -184,6 +185,14 @@ def _cmd_index(args) -> int:
             f"indexed {data['indexed']} of {data['files']} files in {data['repo']} "
             f"({data['unchanged']} unchanged, {data['nodes']} nodes, {data['edges']} edges)"
         )
+        if data["failed"]:
+            print(
+                f"warning: {data['failed']} file(s) failed to parse; add --verbose for the list",
+                file=sys.stderr,
+            )
+            if args.verbose:
+                for message in data["errors"]:
+                    print(f"  parse error: {message}", file=sys.stderr)
     print(f"next: phrour-repograph --db {args.db} stats")
     return 0
 
