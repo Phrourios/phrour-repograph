@@ -72,9 +72,17 @@ that stay the same from run to run and from agent to agent?
 - The infrastructure indexer: Dockerfile, compose, Kubernetes YAML and Terraform become
   `container`, `image`, `service`, `host`, `network`, `port` and `dependency` nodes. Environment
   variable names are recorded; their values are not.
+- Web entry points: FastAPI and Flask route decorators (`@app.get("/health")`,
+  `@app.route("/login", methods=[...])`) become `endpoint` nodes that `handles` the handler
+  function, and confirmed constructors (`app = FastAPI()`, `Flask(__name__)`, `APIRouter()`,
+  `Blueprint()`) hold them at 1.0; a shape-only match is inferred at 0.9. A repo with exactly
+  one compose or Kubernetes service exposes its endpoints (`WEB-SVC-1`, 0.9); with two, the
+  graph refuses to guess. Kubernetes Ingress rules make `ANY /path` endpoints `routes_to`
+  their backend Service. stdlib `BaseHTTPRequestHandler.do_GET` is an endpoint at 0.9.
+  `middleware` nodes sit before the service they guard.
 - Graph queries: `query`, `search`, `trace`, `paths`, `stats`, `export`, and the `lens` view of
-  security kinds (`rule`, `control`, `vulnerability`, `identity`, `service`, plus entrypoint
-  functions).
+  security kinds (`rule`, `control`, `vulnerability`, `identity`, `service`, `technique`,
+  `endpoint`).
 - Change impact: `impact` maps changed files to changed nodes, walks outward up to a depth, and
   labels every reached node with depth and the key path that reached it. Inferred edges are
   flagged.
@@ -109,6 +117,10 @@ that stay the same from run to run and from agent to agent?
   through that name.
 - `uncovered` is an import-level bound, not line coverage. A test that reaches a module through a
   fixture, a subprocess or `importlib` is not counted.
+- Web routes are patterns, not execution. Class-based views, `include_router` and
+  `register_blueprint` prefixes, computed paths (`@app.get(f"/x/{v}")`) and reverse proxies
+  in front of the service are not followed. `middleware` covers decorator and module-level
+  registrations only.
 - No runtime data. There is no execution, no taint tracking, no dynamic dispatch and no network
   map.
 - No incremental watch mode. Re-indexing parses every changed file again.

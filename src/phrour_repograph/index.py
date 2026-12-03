@@ -254,6 +254,127 @@ def _resolve_import_bindings(graph: Graph, repo: str, collisions: set[str] = fro
             )
 
 
+def _link_web_endpoints(graph: Graph, repo: str) -> None:
+    """Link a repository's web endpoints and middleware to the one service that serves them.
+
+    Services are named by compose and Kubernetes manifests; application code is not. When a
+    repository defines exactly one real service, the app's routes serve it: `exposes` at 0.9
+    (`WEB-SVC-1`), and each middleware `sits_before` that service at the same tier
+    (`WEB-MW-1`). With two or more services the graph cannot say which app serves which, so
+    every endpoint keeps standing alone: a refusal the reader can see, not a silence.
+    Endpoints a manifest already routes are left alone.
+    """
+    conn = graph.conn
+    with conn:
+        conn.execute(
+            "DELETE FROM edges WHERE src IN (SELECT key FROM nodes WHERE repo=?) "
+            "AND json_extract(attrs, '$.recipe') IN ('WEB-SVC-1', 'WEB-MW-1')",
+            (repo,),
+        )
+        _fold_ingress_backends(conn, repo)
+        services = sorted(
+            row[0]
+            for row in conn.execute(
+                "SELECT key FROM nodes WHERE repo = ? AND kind = 'service' "
+                "AND json_extract(attrs, '$.source') IN ('docker-compose', 'kubernetes')",
+                (repo,),
+            )
+        )
+        if len(services) != 1:
+            return
+        service = services[0]
+        routed = {
+            row[0]
+            for row in conn.execute(
+                "SELECT DISTINCT e.dst FROM edges e JOIN nodes n ON n.key = e.dst "
+                "WHERE n.repo = ? AND e.kind IN ('exposes', 'routes_to')",
+                (repo,),
+            )
+        }
+        for key, in conn.execute("SELECT key FROM nodes WHERE repo = ? AND kind = 'endpoint'", (repo,)):
+            if key in routed:
+                continue
+            graph.upsert_edge(
+                Edge(
+                    src=service,
+                    dst=key,
+                    kind="exposes",
+                    provenance="inferred",
+                    confidence=0.9,
+                    attrs={"recipe": "WEB-SVC-1", "basis": "single service in repository"},
+                )
+            )
+        covered = {
+            row[0]
+            for row in conn.execute(
+                "SELECT DISTINCT e.src FROM edges e JOIN nodes n ON n.key = e.src "
+                "WHERE n.repo = ? AND e.kind = 'sits_before'",
+                (repo,),
+            )
+        }
+        for key, in conn.execute("SELECT key FROM nodes WHERE repo = ? AND kind = 'middleware'", (repo,)):
+            if key in covered:
+                continue
+            graph.upsert_edge(
+                Edge(
+                    src=key,
+                    dst=service,
+                    kind="sits_before",
+                    provenance="inferred",
+                    confidence=0.9,
+                    attrs={"recipe": "WEB-MW-1", "basis": "single service in repository"},
+                )
+            )
+
+
+def _fold_ingress_backends(conn, repo: str) -> None:
+    """Move Ingress `routes_to` edges from the plain backend stub to the real Service node.
+
+    The Kubernetes indexer keys Services as `namespace/Service/name`; an Ingress backend
+    names one plainly (`gateway`). When exactly one real Service in the repository carries
+    that name, the stub is folded onto it; with zero or two the stub keeps the edge, and a
+    reader sees the loose end.
+    """
+    stubs = list(
+        conn.execute(
+            "SELECT n.key, n.name FROM nodes n WHERE n.repo = ? AND n.kind = 'service' "
+            "AND json_extract(n.attrs, '$.source') = 'referenced' "
+            "AND EXISTS (SELECT 1 FROM edges e WHERE e.dst = n.key AND e.kind = 'routes_to')",
+            (repo,),
+        )
+    )
+    for stub_key, stub_name in stubs:
+        real = [
+            row[0]
+            for row in conn.execute(
+                "SELECT key FROM nodes WHERE repo = ? AND kind = 'service' AND name = ? "
+                "AND json_extract(attrs, '$.source') IN ('docker-compose', 'kubernetes')",
+                (repo, stub_name),
+            )
+        ]
+        if len(real) != 1:
+            continue
+        target = real[0]
+        rows = list(
+            conn.execute(
+                "SELECT src, provenance, confidence, path, line, attrs FROM edges WHERE dst = ? AND kind = 'routes_to'",
+                (stub_key,),
+            )
+        )
+        for src, provenance, confidence, path, line, attrs in rows:
+            conn.execute(
+                "INSERT OR IGNORE INTO edges(src, dst, kind, provenance, confidence, path, line, attrs) "
+                "VALUES(?, ?, 'routes_to', ?, ?, ?, ?, ?)",
+                (src, target, provenance, confidence, path, line, attrs),
+            )
+        conn.execute("DELETE FROM edges WHERE dst = ? AND kind = 'routes_to'", (stub_key,))
+        used = conn.execute(
+            "SELECT 1 FROM edges WHERE src = ? OR dst = ? LIMIT 1", (stub_key, stub_key)
+        ).fetchone()
+        if used is None:
+            conn.execute("DELETE FROM nodes WHERE key = ?", (stub_key,))
+
+
 def index_repository(
     graph: Graph, root: Path, *, now: str | None = None, force: bool = False, repo: str | None = None
 ) -> Summary:
@@ -362,6 +483,7 @@ def index_repository(
     # Import bindings resolve only once the whole symbol table is in, and orphan edges can
     # exist while files are indexed in order; both resolve once at the end.
     _resolve_import_bindings(graph, repo, {f"module:{repo}:{d}" for d in context.collisions})
+    _link_web_endpoints(graph, repo)
     graph.prune()
     return summary
 

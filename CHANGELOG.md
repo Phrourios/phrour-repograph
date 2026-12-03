@@ -23,6 +23,16 @@ All notable changes to this project are documented here. The format follows
   measures +10% indexing overhead on the 1000-file bench, at budget.
 - `select-tests --min-confidence`: at 0.9 selection follows only statically-bound edges, so a
   changed unreferenced function no longer drags in tests that import a sibling symbol.
+- Web entry points as first-class nodes (ontology 0.2). FastAPI, Flask and stdlib
+  `http.server` routes become `endpoint` nodes that `handles` the handler function; FastAPI
+  and Flask middleware become `middleware` nodes; Kubernetes Ingress rules become `ANY` path
+  endpoints that `routes_to` the backend Service, folded onto the manifest Service node when
+  exactly one matches. A repository with one compose or Kubernetes service exposes its
+  endpoints at 0.9 (`WEB-SVC-1`) and puts middleware `sits_before` it (`WEB-MW-1`); two or
+  more services refuse the link. `endpoint` joins the security kinds, so `lens` lists every
+  route a change reaches. New kinds `endpoint`, `middleware`; new edges `handles`,
+  `sits_before`, `routes_to`; `ONTOLOGY_VERSION` 0.2, so stores written by 0.1.x are refused
+  with the rebuild hint.
 
 ### Changed
 

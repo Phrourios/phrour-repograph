@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-ONTOLOGY_VERSION = "0.1"
+ONTOLOGY_VERSION = "0.2"
 
 NODE_KINDS = {
     "repository",
@@ -33,6 +33,8 @@ NODE_KINDS = {
     "identity",
     "device",
     "firmware",
+    "endpoint",
+    "middleware",
 }
 
 EDGE_KINDS = {
@@ -48,6 +50,9 @@ EDGE_KINDS = {
     "documents",
     "affects",
     "owns",
+    "handles",
+    "sits_before",
+    "routes_to",
 }
 
 PROVENANCE = {"observed", "inferred"}
@@ -55,7 +60,7 @@ PROVENANCE = {"observed", "inferred"}
 # Confidence tiers, documented in the README table.
 # 1.0       observed: the relationship is written literally in a source file.
 # 0.9 - 0.95  statically bound: the import binding is literal; only the cross-module link
-#           is inferred (PY-IMP-1, PY-ATT-1, TS-SYM-1; minus 0.05 per re-export hop).
+#           is inferred (PY-IMP-1, PY-ATT-1, TS-SYM-1, WEB-SVC-1, WEB-RT-2, WEB-STD-1).
 # 0.7 - 0.8  heuristic: a parser heuristic or naming convention inferred it ("a test file
 #           imports a module, so it tests it" 0.8, unresolved imported-symbol call 0.8).
 # 0.4 - 0.6 weak: a bare text mention or a guess-shaped link; review before trusting.
@@ -64,7 +69,7 @@ CONFIDENCE_HEURISTIC = 0.7
 CONFIDENCE_WEAK = 0.5
 
 
-SECURITY_KINDS = {"rule", "control", "vulnerability", "identity", "service", "technique"}
+SECURITY_KINDS = {"rule", "control", "vulnerability", "identity", "service", "technique", "endpoint"}
 
 
 @dataclass(frozen=True)

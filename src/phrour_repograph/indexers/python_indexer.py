@@ -33,7 +33,7 @@ from pathlib import Path
 
 from ..model import Edge, Node, module_key, symbol_key
 from ..modulemap import canonical_dotted
-from . import Context
+from . import Context, web
 
 NAME = "python"
 
@@ -566,5 +566,16 @@ def index(path: Path, context: Context, relative: str) -> tuple[list[Node], list
                 attrs=attrs,
             )
         )
+
+    # Web routes: decorators and stdlib handler classes in this module. The scan is a
+    # tree.body loop plus one small statement walk: free next to the parse.
+    symbol_of = {
+        node.attrs["qualname"]: node.key
+        for node in nodes
+        if node.kind in ("function", "test", "class") and "qualname" in node.attrs
+    }
+    web_facts = web.scan_module(tree, context.repo, relative, web.app_objects(tree), symbol_of)
+    nodes.extend(web_facts.nodes)
+    edges.extend(web_facts.edges)
 
     return nodes, edges
