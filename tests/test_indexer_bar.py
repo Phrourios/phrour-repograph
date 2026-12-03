@@ -158,10 +158,16 @@ def test_python_positive_calls_and_attribute_use(tmp_path):
             1.0,
         ) in edges(graph, "calls")
         assert (
-            "module:demo:pkg.app",
+            "symbol:demo:pkg/app.py#run",
             "module:demo:pkg.core",
             "inferred",
             0.6,
+        ) in edges(graph, "references")
+        assert (
+            "module:demo:pkg.app",
+            "module:demo:pkg.core",
+            "observed",
+            1.0,
         ) in edges(graph, "references")
     finally:
         graph.close()
