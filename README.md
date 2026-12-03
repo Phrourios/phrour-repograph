@@ -85,7 +85,9 @@ that stay the same from run to run and from agent to agent?
   `endpoint`).
 - Change impact: `impact` maps changed files to changed nodes, walks outward up to a depth, and
   labels every reached node with depth and the key path that reached it. Inferred edges are
-  flagged.
+  flagged. `impact` and `select-tests` never write the database: pass `--refresh` to index
+  first, and read `stale_index` in `--json` (a changed file also warns on stderr). A missing
+  database exits 4 with the `index` command to run.
 - Query recipes: `detections` names the rules that detect a technique, `tests-for` names the tests
   that reach a file or symbol, and `uncovered` names the modules that no test imports. Each answer
   comes from stored edges, with the key chain that supports it.

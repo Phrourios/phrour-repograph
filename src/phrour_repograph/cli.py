@@ -9,12 +9,13 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import warnings
 from pathlib import Path
 
 from . import __version__
 from .graph import Graph
 from .impact import HIGHLIGHT_KINDS, analyze, changed_files_from_git, is_security_highlight
-from .index import index_repository, index_workspace, repo_identity
+from .index import index_repository, index_workspace, iter_files, repo_identity, sha256_file
 from .recipes import detections, tests_for, uncovered
 from .report import build_record, write_record
 from .select_tests import select as select_tests
@@ -129,7 +130,8 @@ def build_parser() -> argparse.ArgumentParser:
     source.add_argument("--files", help="comma separated repo-relative paths")
     p_impact.add_argument("--depth", type=int, default=2)
     p_impact.add_argument("--min-confidence", type=_confidence, default=0.0, help="skip edges below this confidence")
-    p_impact.add_argument("--no-index", action="store_true", help="analyse the database as it is; write nothing")
+    p_impact.add_argument("--refresh", action="store_true", help="index the repository into the database first, then analyse")
+    p_impact.add_argument("--no-index", action="store_true", help="deprecated: analysis is read-only without --refresh; kept one minor")
     p_impact.add_argument("--json", action="store_true")
     p_impact.add_argument("--record", help="write a SEF record to this path")
 
@@ -137,6 +139,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_tests.add_argument("path", nargs="?", default=".")
     p_tests.add_argument("--files", help="comma separated repo-relative paths")
     p_tests.add_argument("--changed", action="append", default=[], help="changed node key, repeatable")
+    p_tests.add_argument("--refresh", action="store_true", help="index the repository into the database first, then select")
     p_tests.add_argument("--depth", type=int, default=3)
     p_tests.add_argument("--min-confidence", type=_confidence, default=0.0,
                          help="do not follow edges below this confidence (0.9 keeps symbol-level links only)")
@@ -377,6 +380,76 @@ def _load_impact_files(args) -> list[str]:
     return changed_files_from_git(Path(args.path), args.since)
 
 
+def _stale_paths(graph: Graph, root: Path, repo: str) -> list[str]:
+    """Indexed files whose content no longer matches the store, or that are gone.
+
+    One hash per indexed file, first mismatch wins: on the 1000-file bench fixture this
+    stays far under the 0.3 s budget. A repository the store never saw is not stale here:
+    the caller says it is unknown instead.
+    """
+    records = graph.index_records(repo)
+    if not records:
+        return []
+    stale: list[str] = []
+    seen: set[str] = set()
+    for path in iter_files(root):
+        try:
+            relative = path.relative_to(root).as_posix()
+        except ValueError:
+            continue
+        record = records.get(relative)
+        if record is None:
+            continue
+        seen.add(relative)
+        if sha256_file(path) != record["sha256"]:
+            stale.append(relative)
+            break
+    if not stale:
+        for relative in sorted(records):
+            if relative not in seen and not (root / relative).exists():
+                stale.append(relative)
+                break
+    return stale
+
+
+def _open_for_analysis(args, root: Path, name: str) -> tuple[Graph, bool, bool]:
+    """Open the store the way analysis should read it: (graph, read_only, stale_index).
+
+    Without --refresh the database is opened read-only: analysis writes nothing, ever.
+    A store that is missing, old-schema or empty for this repo gets the fix named.
+    """
+    if getattr(args, "no_index", False):
+        warnings.warn(
+            "--no-index is deprecated: analysis is read-only by default; use --refresh to index first",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+    if args.refresh:
+        graph = Graph(args.db)
+        index_repository(graph, root)
+        return graph, False, False
+    if not Path(args.db).exists():
+        raise SystemExit(_missing_db(args.db))
+    graph = Graph.open_readonly(args.db)
+    if not graph.conn.execute("SELECT 1 FROM files WHERE repo = ? LIMIT 1", (name,)).fetchone():
+        raise SystemExit(
+            f"phrour-repograph: repository '{name}' is not indexed in {args.db}; "
+            f"run: phrour-repograph --db {args.db} index {root}"
+        )
+    stale = bool(_stale_paths(graph, root, name))
+    if stale:
+        print(f"phrour-repograph: index of '{name}' is stale: files changed since the last run"
+              f" (stale_index: true); next: phrour-repograph --db {args.db} index {root}", file=sys.stderr)
+    return graph, True, stale
+
+
+def _missing_db(db: str) -> str:
+    return (
+        f"phrour-repograph: no database at {db}; create it with: "
+        f"phrour-repograph --db {db} index PATH"
+    )
+
+
 def _cmd_impact(args) -> int:
     if not args.since and not args.files:
         print("phrour-repograph: impact needs --since REF or --files a.py,b.py", file=sys.stderr)
@@ -393,17 +466,13 @@ def _cmd_impact(args) -> int:
         print(f"phrour-repograph: {exc}", file=sys.stderr)
         return 2
 
-    graph = Graph(args.db)
     try:
-        if args.no_index:
-            known = graph.conn.execute(
-                "SELECT 1 FROM nodes WHERE kind = 'repository' AND name = ? LIMIT 1", (name,)
-            ).fetchone()
-            if known is None:
-                print(f"phrour-repograph: repository '{name}' is not in the database and "
-                      "--no-index does not index; the answer will be empty", file=sys.stderr)
-        else:
-            index_repository(graph, root)
+        graph, _, stale_index = _open_for_analysis(args, root, name)
+    except SystemExit as exit_exc:
+        message = exit_exc.args[0] if exit_exc.args and isinstance(exit_exc.args[0], str) else ""
+        print(message or "phrour-repograph: cannot open the database", file=sys.stderr)
+        return 4
+    try:
         impact = analyze(graph, name, files, depth=args.depth, min_confidence=args.min_confidence)
         record = None
         if args.record:
@@ -416,7 +485,7 @@ def _cmd_impact(args) -> int:
         graph.close()
 
     if args.json:
-        _emit({"impact": impact.as_dict(), "record": record}, True)
+        _emit({"impact": impact.as_dict(), "record": record, "stale_index": stale_index}, True)
     else:
         print(f"changed files: {len(impact.changed_files)}  affected: {len(impact.affected)}")
         for item in impact.affected:
@@ -434,11 +503,17 @@ def _cmd_impact(args) -> int:
 
 def _cmd_select_tests(args) -> int:
     root = Path(args.path).resolve()
-    graph = Graph(args.db)
+    name = repo_identity(root)
+    try:
+        graph, _, stale_index = _open_for_analysis(args, root, name)
+    except SystemExit as exit_exc:
+        message = exit_exc.args[0] if exit_exc.args and isinstance(exit_exc.args[0], str) else ""
+        print(message or "phrour-repograph: cannot open the database", file=sys.stderr)
+        return 4
     try:
         keys = list(args.changed)
         for path in _split_paths(args.files):
-            keys.extend(node["key"] for node in graph.query(repo=repo_identity(root), path=path, limit=10000))
+            keys.extend(node["key"] for node in graph.query(repo=name, path=path, limit=10000))
         if not keys:
             print(
                 "phrour-repograph: no changed keys; pass --files or --changed",
@@ -450,7 +525,7 @@ def _cmd_select_tests(args) -> int:
     finally:
         graph.close()
     if args.json:
-        _emit(tests, True)
+        _emit({"tests": tests, "stale_index": stale_index}, True)
     else:
         for test in tests:
             print(f"{test['name']}  {test.get('path')}")
