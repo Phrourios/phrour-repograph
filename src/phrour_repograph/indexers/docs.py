@@ -72,7 +72,7 @@ def index(path: Path, context: Context, relative: str) -> tuple[list[Node], list
                     repo=context.repo,
                     attrs={"doc_format": "markdown"},
                 )
-                edges[(doc_key, target_key, "references")] = Edge(
+                candidate = Edge(
                     src=doc_key,
                     dst=target_key,
                     kind="references",
@@ -82,14 +82,24 @@ def index(path: Path, context: Context, relative: str) -> tuple[list[Node], list
                 )
             else:
                 target_key = f"file:{context.repo}:{resolved}"
-                edges[(doc_key, target_key, "documents")] = Edge(
+                candidate = Edge(
                     src=doc_key,
                     dst=target_key,
                     kind="documents",
+                    provenance="observed" if is_link else "inferred",
+                    confidence=1.0 if is_link else 0.5,
                     path=relative,
                     line=lineno,
-                    attrs={"source": "link" if is_link else "path"},
+                    attrs={
+                        "source": "link" if is_link else "path",
+                        **({} if is_link else {"heuristic": "bare-path-mention"}),
+                    },
                 )
+            edge_key = (doc_key, target_key, candidate.kind)
+            current = edges.get(edge_key)
+            # A link outranks a bare mention of the same target, whatever line came first.
+            if current is None or candidate.confidence > current.confidence:
+                edges[edge_key] = candidate
 
     return [nodes[key] for key in sorted(nodes)], [edges[key] for key in sorted(edges)]
 
