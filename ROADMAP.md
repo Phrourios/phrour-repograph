@@ -2,7 +2,12 @@
 
 Dates are targets, not promises. Every item names the check that proves it done.
 
-## Now, v0.1.0 scaffold
+## Now: 0.1.0 release week
+
+Built 2026-12-03; 115 tests, CI on ubuntu and windows for Python 3.11-3.14, bench and zizmor
+green. Remaining: PyPI Trusted Publishing, the `v0.1.0` tag, the MCP registry listing.
+
+Everything below landed in 0.1.0:
 
 - Python indexer: modules, classes, functions, tests, imports, local calls, inferred references.
 - Infrastructure indexer: Dockerfile, compose, Kubernetes YAML, Terraform; containers, images,
