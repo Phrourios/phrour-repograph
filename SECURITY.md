@@ -5,7 +5,12 @@ reads. Please report problems privately.
 
 ## Supported versions
 
-PhrourRepograph has no release yet. Until 0.1, only the default branch receives fixes.
+| Version | Supported |
+| --- | --- |
+| 0.1.x | yes - the current release line |
+| default branch | yes - fixes land here first |
+
+Fixes ship in the next release. Pre-release builds carry no security commitment.
 
 ## Report a vulnerability
 
