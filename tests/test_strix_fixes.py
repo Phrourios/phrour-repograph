@@ -258,11 +258,12 @@ spec:
     write(root, "ing.yaml", ing)
     graph = Graph(tmp_path / "g.db")
     index_repository(graph, root)
-    row = graph.conn.execute(
-        "SELECT key, attrs FROM nodes WHERE kind = 'service'"
+    exposes = graph.conn.execute(
+        "SELECT dst FROM edges WHERE kind = 'exposes'"
     ).fetchall()
-    ports = " ".join(str(r["attrs"]) for r in row)
-    assert "8080" in ports, f"the - name:/port: shape lost its ports: {row}"
+    assert {row[0] for row in exposes} == {"port:k8s2:8080/tcp"}, (
+        "the - name:/port: shape lost its exposed port", exposes
+    )
     endpoints = graph.query(repo="k8s2", kind="endpoint")
     assert endpoints, "catch-all - host: rule lost its endpoint"
     graph.close()
