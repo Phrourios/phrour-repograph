@@ -14,9 +14,9 @@ SRC = Path(__file__).resolve().parents[1] / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from cybergraph.cli import main  # noqa: E402
-from cybergraph.graph import Graph  # noqa: E402
-from cybergraph.model import Edge, Node  # noqa: E402
+from phrour_repograph.cli import main  # noqa: E402
+from phrour_repograph.graph import Graph  # noqa: E402
+from phrour_repograph.model import Edge, Node  # noqa: E402
 
 AUTH = """\
 def login(token):
@@ -248,4 +248,4 @@ def test_version_flag_exits_zero(capsys) -> None:
     with pytest.raises(SystemExit) as excinfo:
         main(["--version"])
     assert excinfo.value.code == 0
-    assert "cybergraph" in capsys.readouterr().out
+    assert "phrour-repograph" in capsys.readouterr().out

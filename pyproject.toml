@@ -1,19 +1,20 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "cybergraph"
+name = "phrour-repograph"
 version = "0.1.0"
 description = "Persistent cybersecurity code and infrastructure graph with deterministic queries"
 readme = "README.md"
 requires-python = ">=3.11"
-license = { text = "Apache-2.0" }
+license = "LicenseRef-Proprietary"
+license-files = ["LICENSE"]
 authors = [{ name = "Phrourios Security" }]
 dependencies = []
 
 [project.scripts]
-cybergraph = "cybergraph.cli:main"
+phrour-repograph = "phrour_repograph.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -1,10 +1,25 @@
-"""Minimal MCP stdio server for CyberGraph.
+"""MCP stdio server for PhrourRepograph. Dual-era, per the 2026-07-28 revision.
 
 Newline-delimited JSON-RPC 2.0 on stdin and stdout. Diagnostics go to stderr only, because
 anything written to stdout that is not a JSON-RPC message breaks the client.
 
-Tools are read-only. They answer from the SQLite graph and from `git diff` on the local disk,
-so a caller can ask what a change reaches without running an indexer.
+Two protocol eras share one pipe:
+
+- Modern (`2026-07-28`): stateless. Every request carries
+  `_meta["io.modelcontextprotocol/protocolVersion"]`; `server/discover` is implemented and
+  answers before any other request; an unsupported version returns
+  `UnsupportedProtocolVersionError` (-32022) with the supported list; results carry
+  `resultType: "complete"`, list results carry `ttlMs` and `cacheScope`. `ping` is gone.
+- Legacy (`2025-11-25`): `initialize` negotiates and plain requests without per-request
+  metadata are served statelessly too, without demanding the handshake first. The tools are
+  pure reads, so there is no session state to protect.
+
+Revisions 2024-11-05, 2025-03-26 and 2025-06-18 are not served (decision D-062, 2026-12-02);
+`initialize` under them fails with the supported list.
+
+Tools are read-only and annotated. They answer from the SQLite graph and from `git diff` on
+the local disk, so a caller can ask what a change reaches without running an indexer. A tool
+failure is a JSON-RPC result with `isError`, never a traceback.
 """
 
 from __future__ import annotations
@@ -19,21 +34,45 @@ from . import __version__
 from .graph import Graph
 from .impact import Impact, analyze as analyze_impact, changed_files_from_git
 
-PROTOCOL_VERSION = "2024-11-05"
-# Revisions this server implements. The reply echoes the client version when it is here.
-SUPPORTED_PROTOCOLS = ("2024-11-05", "2025-03-26", "2025-06-18")
-SERVER_NAME = "cybergraph"
+MODERN_VERSION = "2026-07-28"
+LEGACY_VERSION = "2025-11-25"
+# Revisions this server implements, newest first.
+SUPPORTED_PROTOCOLS = [MODERN_VERSION, LEGACY_VERSION]
+SERVER_NAME = "phrour-repograph"
+SERVER_INFO = {"name": SERVER_NAME, "version": __version__}
+
+META_VERSION_KEY = "io.modelcontextprotocol/protocolVersion"
+META_SERVER_INFO_KEY = "io.modelcontextprotocol/serverInfo"
+META_CLIENT_KEYS = (
+    META_VERSION_KEY,
+    "io.modelcontextprotocol/clientInfo",
+    "io.modelcontextprotocol/clientCapabilities",
+    "io.modelcontextprotocol/logLevel",
+)
+
+ERR_UNSUPPORTED_VERSION = -32022
+# Deterministic lists of static content; clients may cache for an hour, private only.
+TTL_MS = 3_600_000
+CACHE_SCOPE = "private"
 
 # Methods that change state under the graph are not exposed. These kinds answer "what depends
 # on this" for a code change.
 DEPENDENCY_EDGE_KINDS = ["contains", "defines", "imports", "calls", "references", "tests"]
 
+READ_ONLY_ANNOTATIONS = {
+    "readOnlyHint": True,
+    "destructiveHint": False,
+    "idempotentHint": True,
+    "openWorldHint": False,
+}
+
 
 class RpcError(Exception):
-    def __init__(self, code: int, message: str) -> None:
+    def __init__(self, code: int, message: str, data: dict | None = None) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
+        self.data = data
 
 
 TOOLS: list[dict[str, Any]] = [
@@ -51,6 +90,7 @@ TOOLS: list[dict[str, Any]] = [
             },
             "additionalProperties": False,
         },
+        "annotations": READ_ONLY_ANNOTATIONS,
     },
     {
         "name": "get_node",
@@ -61,6 +101,7 @@ TOOLS: list[dict[str, Any]] = [
             "required": ["key"],
             "additionalProperties": False,
         },
+        "annotations": READ_ONLY_ANNOTATIONS,
     },
     {
         "name": "trace_dependencies",
@@ -78,6 +119,7 @@ TOOLS: list[dict[str, Any]] = [
             "required": ["key"],
             "additionalProperties": False,
         },
+        "annotations": READ_ONLY_ANNOTATIONS,
     },
     {
         "name": "analyze_change",
@@ -95,6 +137,7 @@ TOOLS: list[dict[str, Any]] = [
             "required": ["root"],
             "additionalProperties": False,
         },
+        "annotations": READ_ONLY_ANNOTATIONS,
     },
     {
         "name": "select_tests",
@@ -112,15 +155,19 @@ TOOLS: list[dict[str, Any]] = [
             "required": ["root"],
             "additionalProperties": False,
         },
+        "annotations": READ_ONLY_ANNOTATIONS,
     },
 ]
 
 
 def _json_text(payload: Any) -> dict:
-    return {
+    result = {
         "content": [{"type": "text", "text": json.dumps(payload, sort_keys=True)}],
         "isError": False,
     }
+    if isinstance(payload, dict):
+        result["structuredContent"] = payload
+    return result
 
 
 def _error_text(message: str) -> dict:
@@ -257,6 +304,14 @@ def call_tool(graph: Graph, name: str, arguments: dict) -> dict:
     raise RpcError(-32602, f"unknown tool: {name}")
 
 
+def _modern_meta(params: dict) -> dict | None:
+    """The per-request metadata a modern client attaches, or None for a legacy request."""
+    meta = params.get("_meta")
+    if isinstance(meta, dict) and META_VERSION_KEY in meta:
+        return meta
+    return None
+
+
 def handle(request: Any, graph: Graph) -> dict | None:
     """Answer one JSON-RPC message. Return None for notifications."""
     if not isinstance(request, dict):
@@ -268,16 +323,29 @@ def handle(request: Any, graph: Graph) -> dict | None:
     if "id" not in request:
         return None  # notification, including notifications/initialized
     params = request.get("params") or {}
+    if not isinstance(params, dict):
+        params = {}
+    meta = _modern_meta(params)
+    modern = meta is not None or method == "server/discover"
     try:
+        if modern:
+            return _handle_modern(message_id, method, params, meta or {}, graph)
         if method == "initialize":
-            requested = params.get("protocolVersion") if isinstance(params, dict) else None
-            version = requested if requested in SUPPORTED_PROTOCOLS else PROTOCOL_VERSION
+            requested = params.get("protocolVersion")
+            if requested != LEGACY_VERSION:
+                raise RpcError(
+                    -32602,
+                    "unsupported protocol version; supported: "
+                    + ", ".join(SUPPORTED_PROTOCOLS)
+                    + " (2026-07-28 has no handshake: send server/discover or per-request _meta)",
+                    {"supported": list(SUPPORTED_PROTOCOLS), "requested": requested},
+                )
             return _success(
                 message_id,
                 {
-                    "protocolVersion": version,
+                    "protocolVersion": LEGACY_VERSION,
                     "capabilities": {"tools": {"listChanged": False}},
-                    "serverInfo": {"name": SERVER_NAME, "version": __version__},
+                    "serverInfo": SERVER_INFO,
                 },
             )
         if method == "ping":
@@ -285,27 +353,88 @@ def handle(request: Any, graph: Graph) -> dict | None:
         if method == "tools/list":
             return _success(message_id, {"tools": TOOLS})
         if method == "tools/call":
-            if not isinstance(params, dict):
-                return _failure(message_id, -32602, "params must be an object")
-            name = params.get("name")
-            arguments = params.get("arguments") or {}
-            if not isinstance(name, str) or not isinstance(arguments, dict):
-                return _failure(message_id, -32602, "name and arguments are required")
-            return _success(message_id, call_tool(graph, name, arguments))
+            return _success(message_id, _call_from_params(graph, params))
         return _failure(message_id, -32601, f"method not found: {method}")
     except RpcError as error:
-        return _failure(message_id, error.code, error.message)
+        return _failure(message_id, error.code, error.message, error.data)
     except Exception as error:  # never drop the connection on one bad call
-        print(f"cybergraph mcp: {error!r}", file=sys.stderr)
+        print(f"phrour-repograph mcp: {error!r}", file=sys.stderr)
         return _failure(message_id, -32603, "internal error")
+
+
+def _handle_modern(message_id: Any, method: str, params: dict, meta: dict, graph: Graph) -> dict:
+    """Stateless 2026-07-28 handling. Version mismatches answer -32022 with the list."""
+    requested = meta.get(META_VERSION_KEY)
+    if requested is not None and requested not in SUPPORTED_PROTOCOLS:
+        raise RpcError(
+            ERR_UNSUPPORTED_VERSION,
+            "Unsupported protocol version",
+            {"supported": list(SUPPORTED_PROTOCOLS), "requested": requested},
+        )
+    if method == "initialize":
+        raise RpcError(
+            -32601,
+            "initialize was removed in 2026-07-28; send server/discover, or a legacy "
+            "initialize with protocolVersion 2025-11-25",
+            {"supported": list(SUPPORTED_PROTOCOLS)},
+        )
+    if method == "ping":
+        raise RpcError(-32601, "ping was removed in protocol 2026-07-28")
+    if method == "server/discover":
+        result: dict = {
+            "resultType": "complete",
+            "supportedVersions": list(SUPPORTED_PROTOCOLS),
+            "capabilities": {"tools": {"listChanged": False}},
+            "instructions": (
+                "This server answers questions about an indexed repository: what code depends "
+                "on what, and what a change reaches. All tools are read-only. Run "
+                "'phrour-repograph index .' locally to build or refresh the store."
+            ),
+            "ttlMs": TTL_MS,
+            "cacheScope": CACHE_SCOPE,
+        }
+        return _success(message_id, _with_modern_meta(result))
+    if method == "tools/list":
+        return _success(
+            message_id,
+            _with_modern_meta({"tools": TOOLS, "resultType": "complete", "ttlMs": TTL_MS, "cacheScope": CACHE_SCOPE}),
+        )
+    if method == "tools/call":
+        return _success(message_id, _with_modern_meta(dict(_call_from_params(graph, params), resultType="complete")))
+    raise RpcError(-32601, f"method not found: {method}")
+
+
+def _call_from_params(graph: Graph, params: dict) -> dict:
+    name = params.get("name")
+    arguments = params.get("arguments") or {}
+    if not isinstance(name, str) or not isinstance(arguments, dict):
+        raise RpcError(-32602, "name and arguments are required")
+    arguments = dict(arguments)
+    arguments.pop("_meta", None)
+    return call_tool(graph, name, arguments)
+
+
+def _with_modern_meta(result: dict) -> dict:
+    meta = dict(result.get("_meta") or {})
+    meta[META_SERVER_INFO_KEY] = SERVER_INFO
+    return dict(result, _meta=meta)
 
 
 def _success(message_id: Any, result: Any) -> dict:
     return {"jsonrpc": "2.0", "id": message_id, "result": result}
 
 
-def _failure(message_id: Any, code: int, message: str) -> dict:
-    return {"jsonrpc": "2.0", "id": message_id, "error": {"code": code, "message": message}}
+def _failure(message_id: Any, code: int, message: str, data: dict | None = None) -> dict:
+    error: dict = {"code": code, "message": message}
+    if data:
+        error["data"] = data
+    return {"jsonrpc": "2.0", "id": message_id, "error": error}
+
+
+def _default_db() -> str:
+    root = Path.cwd()
+    candidate = root / ".phrour-repograph" / "graph.db"
+    return str(candidate) if candidate.exists() else "graph.db"
 
 
 def serve(db_path: str | Path | None = None, *, db: str | Path | None = None, stdin=None, stdout=None) -> None:
@@ -315,7 +444,7 @@ def serve(db_path: str | Path | None = None, *, db: str | Path | None = None, st
     """
     target = db_path if db_path is not None else db
     if target is None:
-        raise ValueError("serve needs a database path")
+        target = _default_db()
     source = stdin or sys.stdin
     sink = stdout or sys.stdout
     graph = Graph(target)
@@ -339,8 +468,8 @@ def serve(db_path: str | Path | None = None, *, db: str | Path | None = None, st
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="python -m cybergraph.mcp",
-        description="CyberGraph MCP server over stdio. Speaks newline-delimited JSON-RPC 2.0.",
+        prog="python -m phrour_repograph.mcp",
+        description="PhrourRepograph MCP server over stdio. Speaks newline-delimited JSON-RPC 2.0.",
     )
     parser.add_argument("--db", required=True, help="path to the SQLite graph file")
     args = parser.parse_args(argv)

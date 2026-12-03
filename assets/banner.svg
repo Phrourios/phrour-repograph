@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320" role="img" aria-label="CyberGraph">
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320" role="img" aria-label="PhrourRepograph">
   <defs>
     <pattern id="grid" width="64" height="64" patternUnits="userSpaceOnUse">
       <path d="M64 0 L0 0 L0 64" fill="none" stroke="#243034" stroke-width="1" opacity="0.35"/>
@@ -12,7 +12,7 @@
   <text x="1224" y="32" text-anchor="end" fill="#6F7C80" font-family="'JetBrains Mono', 'IBM Plex Mono', monospace" font-size="10" letter-spacing="2.2">INFRASTRUCTURE</text>
   <g transform="translate(56,88) scale(0.1015625)"><path d="M0.00,0.00 L327.68,0.00 L327.68,122.88 L122.88,122.88 L122.88,327.68 L0.00,327.68 Z M1024.00,0.00 L696.32,0.00 L696.32,122.88 L901.12,122.88 L901.12,327.68 L1024.00,327.68 Z M0.00,1024.00 L327.68,1024.00 L327.68,901.12 L122.88,901.12 L122.88,696.32 L0.00,696.32 Z M1024.00,1024.00 L696.32,1024.00 L696.32,901.12 L901.12,901.12 L901.12,696.32 L1024.00,696.32 Z" fill="#E6ECEC"/><rect x="337.92" y="337.92" width="348.16" height="348.16" fill="#4FD6CF"/></g>
   <line x1="192" y1="88" x2="192" y2="232" stroke="#243034"/>
-  <text x="224" y="156" fill="#E6ECEC" font-family="Archivo, Inter, Arial, sans-serif" font-size="54" font-weight="700" letter-spacing="-0.5">CyberGraph</text><text x="226" y="198" fill="#A7B4B8" font-family="Inter, Arial, sans-serif" font-size="20">A persistent graph of code and infrastructure, with deterministic queries.</text>
+  <text x="224" y="156" fill="#E6ECEC" font-family="Archivo, Inter, Arial, sans-serif" font-size="54" font-weight="700" letter-spacing="-0.5">PhrourRepograph</text><text x="226" y="198" fill="#A7B4B8" font-family="Inter, Arial, sans-serif" font-size="20">A persistent graph of code and infrastructure, with deterministic queries.</text>
   <text x="56" y="292" fill="#6F7C80" font-family="'JetBrains Mono', 'IBM Plex Mono', monospace" font-size="10" letter-spacing="2.2">PHROURIOS / SECURITY</text>
-  <text x="1224" y="292" text-anchor="end" fill="#6F7C80" font-family="'JetBrains Mono', 'IBM Plex Mono', monospace" font-size="10" letter-spacing="2.2">github.com/Phrourios/CyberGraph</text>
+  <text x="1224" y="292" text-anchor="end" fill="#6F7C80" font-family="'JetBrains Mono', 'IBM Plex Mono', monospace" font-size="10" letter-spacing="2.2">github.com/Phrourios/PhrourRepograph</text>
 </svg>

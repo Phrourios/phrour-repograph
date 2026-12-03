@@ -52,6 +52,16 @@ EDGE_KINDS = {
 
 PROVENANCE = {"observed", "inferred"}
 
+# Confidence tiers, documented in the README table.
+# 1.0       observed: the relationship is written literally in a source file.
+# 0.7 - 0.9 heuristic: a parser heuristic or naming convention inferred it (regex Terraform
+#           scans, "a test file imports a module, so it tests it").
+# 0.4 - 0.6 weak: a bare text mention or a guess-shaped link; review before trusting.
+CONFIDENCE_OBSERVED = 1.0
+CONFIDENCE_HEURISTIC = 0.7
+CONFIDENCE_WEAK = 0.5
+
+
 SECURITY_KINDS = {"rule", "control", "vulnerability", "identity", "service", "technique"}
 
 

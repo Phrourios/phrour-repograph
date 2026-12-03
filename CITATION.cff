@@ -1,13 +1,13 @@
 cff-version: 1.2.0
 message: "If you use this software in research, cite it with the metadata below."
 type: software
-title: "CyberGraph"
+title: "PhrourRepograph"
 abstract: "A persistent cybersecurity graph of code and infrastructure, with deterministic queries."
 authors:
   - family-names: Tindall
     given-names: T.
     alias: T-Crypt
-license: Apache-2.0
-repository-code: "https://github.com/Phrourios/CyberGraph"
+license-other: LicenseRef-Proprietary
+repository-code: "https://github.com/Phrourios/phrour-repograph"
 version: 0.1.0
-date-released: 2026-11-29
+date-released: 2026-12-03

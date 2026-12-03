@@ -1,6 +1,6 @@
 # Ontology, version 0.1
 
-The ontology is code. `src/cybergraph/model.py` holds the closed sets, and `ONTOLOGY_VERSION`
+The ontology is code. `src/phrour-repograph/model.py` holds the closed sets, and `ONTOLOGY_VERSION`
 in that file is the version. A new kind is a schema change: bump the version, add the kind, add a
 test that a reader uses it, and update this page.
 

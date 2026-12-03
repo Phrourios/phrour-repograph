@@ -138,7 +138,7 @@ def index(path: Path, context: Context, relative: str) -> tuple[list[Node], list
                         confidence=0.6,
                         path=relative,
                         line=getattr(node, "lineno", None),
-                        attrs={"attribute": func.attr},
+                        attrs={"attribute": func.attr, "heuristic": "imported-module-attribute-use"},
                     )
                 )
 
@@ -148,7 +148,16 @@ def index(path: Path, context: Context, relative: str) -> tuple[list[Node], list
             test_keys = [n.key for n in nodes if n.kind == "test"]
             for test_key in test_keys:
                 edges.append(
-                    Edge(src=test_key, dst=target, kind="tests", path=relative, line=None)
+                    Edge(
+                        src=test_key,
+                        dst=target,
+                        kind="tests",
+                        provenance="inferred",
+                        confidence=0.8,
+                        path=relative,
+                        line=None,
+                        attrs={"heuristic": "test-file-imports-module"},
+                    )
                 )
 
     return nodes, edges

@@ -18,10 +18,10 @@ SRC = Path(__file__).resolve().parents[1] / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from cybergraph import __version__  # noqa: E402
-from cybergraph.graph import Graph  # noqa: E402
-from cybergraph.mcp import handle, main  # noqa: E402
-from cybergraph.model import Edge, Node  # noqa: E402
+from phrour_repograph import __version__  # noqa: E402
+from phrour_repograph.graph import Graph  # noqa: E402
+from phrour_repograph.mcp import handle, main  # noqa: E402
+from phrour_repograph.model import Edge, Node  # noqa: E402
 
 
 @pytest.fixture()
@@ -69,25 +69,26 @@ def call(graph, method, params=None, message_id=1):
 
 def test_initialize_handshake(demo):
     graph, _ = demo
-    reply = call(graph, "initialize", {"protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "t"}})
+    reply = call(graph, "initialize", {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "t"}})
     result = reply["result"]
-    assert result["protocolVersion"] == "2024-11-05"
-    assert result["serverInfo"] == {"name": "cybergraph", "version": __version__}
+    assert result["protocolVersion"] == "2025-11-25"
+    assert result["serverInfo"] == {"name": "phrour-repograph", "version": __version__}
     assert "tools" in result["capabilities"]
 
 
-
-
-def test_initialize_echoes_a_supported_newer_version(demo):
+def test_initialize_rejects_dropped_revisions(demo):
+    # D-062 (2026-12-02): 2024-11-05, 2025-03-26 and 2025-06-18 are no longer served.
     graph, _ = demo
     reply = call(graph, "initialize", {"protocolVersion": "2025-06-18"})
-    assert reply["result"]["protocolVersion"] == "2025-06-18"
+    assert reply["error"]["code"] == -32602
+    assert "2025-11-25" in reply["error"]["data"]["supported"]
 
 
-def test_initialize_falls_back_for_an_unknown_version(demo):
+def test_initialize_rejects_an_unknown_version(demo):
     graph, _ = demo
     reply = call(graph, "initialize", {"protocolVersion": "1999-01-01"})
-    assert reply["result"]["protocolVersion"] == "2024-11-05"
+    assert reply["error"]["code"] == -32602
+    assert "2025-11-25" in reply["error"]["data"]["supported"]
 
 
 def test_initialized_notification_has_no_reply(demo):
@@ -188,7 +189,7 @@ def test_subprocess_handshake(tmp_path):
     graph.close()
 
     messages = [
-        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05"}},
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25"}},
         {"jsonrpc": "2.0", "method": "notifications/initialized"},
         {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
         {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "get_node", "arguments": {"key": "module:x:y"}}},
@@ -196,7 +197,7 @@ def test_subprocess_handshake(tmp_path):
     ]
     script = (
         "import sys\n"
-        "from cybergraph.mcp import main\n"
+        "from phrour_repograph.mcp import main\n"
         "raise SystemExit(main(sys.argv[1:]))\n"
     )
     env = dict(os.environ)
@@ -212,7 +213,7 @@ def test_subprocess_handshake(tmp_path):
     assert proc.returncode == 0, proc.stderr
     replies = [json.loads(line) for line in proc.stdout.splitlines() if line.strip()]
     assert len(replies) == 4  # the notification got no reply
-    assert replies[0]["result"]["serverInfo"]["name"] == "cybergraph"
+    assert replies[0]["result"]["serverInfo"]["name"] == "phrour-repograph"
     assert len(replies[1]["result"]["tools"]) == 5
     assert json.loads(replies[2]["result"]["content"][0]["text"])["node"]["name"] == "y"
     assert replies[3]["error"]["code"] == -32601

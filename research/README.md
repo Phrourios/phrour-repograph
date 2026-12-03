@@ -5,7 +5,7 @@
 Given a code or infrastructure change in a repository, can a static, persistent graph answer
 three things with one deterministic query path: which nodes depend on the change, which tests
 cover it, and which security-relevant node (rule, control, identity, vulnerability, service)
-sits in the path? CyberGraph tests this without executing code and without a language model.
+sits in the path? PhrourRepograph tests this without executing code and without a language model.
 
 ## Related work
 
@@ -14,7 +14,7 @@ sits in the path? CyberGraph tests this without executing code and without a lan
 - **LSIF and SCIP** are code intelligence indexes for editor features: definitions, references,
   hover. They are per-language and per-symbol, and they do not model security entities.
 - **Code property graphs** merge AST, control flow and program dependence into one graph. That is
-  the closest model for a single language, and it goes deeper than CyberGraph intends to at v0.1.
+  the closest model for a single language, and it goes deeper than PhrourRepograph intends to at v0.1.
 - **Joern** builds code property graphs and queries them with a DSL. It is strong on data flow
   and weak on infrastructure and on a portable, agent-facing transport.
 - **CodeQL** compiles a database of a codebase and runs queries over it. It is the mature
@@ -24,7 +24,7 @@ sits in the path? CyberGraph tests this without executing code and without a lan
   and does not see source syntax.
 - **BloodHound** models identities and their reachable privileges in a directory. Its lesson is
   the `identity` and `owns` part of an ontology, not the code part.
-- **Neo4j** is the common store for these graphs. CyberGraph picks SQLite instead: one file, no
+- **Neo4j** is the common store for these graphs. PhrourRepograph picks SQLite instead: one file, no
   server, transactional, easy to ship next to the repository.
 
 The gap: none of these puts a code graph, an infrastructure graph, a test map and a security
@@ -54,7 +54,7 @@ Status: prototype, 2026-11-28. No published study yet. These are the measured fa
   2,602 edges, 690 `tests` edges.
 - `select-tests` on a real change (`src/patchscope/diff.py`) selects 8 tests, each with the key
   chain test -> module.
-- `impact --since HEAD~1` on the CyberGraph repository writes a SEF record the schema validator
+- `impact --since HEAD~1` on the PhrourRepograph repository writes a SEF record the schema validator
   accepts, with changed files, affected nodes and three limitations.
 
 Two defects this run found and fixed, both caught by running on real repositories:

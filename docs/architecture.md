@@ -1,6 +1,6 @@
 # Architecture
 
-CyberGraph is four parts: a file walk, a set of indexers, a SQLite store, and two front ends (CLI
+PhrourRepograph is four parts: a file walk, a set of indexers, a SQLite store, and two front ends (CLI
 and MCP). Nothing executes the code it reads.
 
 ## Pipeline
@@ -50,7 +50,7 @@ a missing endpoint.
 
 ### Why SQLite
 
-- One file. It travels with the repository, `.cybergraph/graph.db` by default.
+- One file. It travels with the repository, `.phrour-repograph/graph.db` by default.
 - No server and no daemon, so a harness can open it, query it and close it.
 - Transactions and WAL give a reader a consistent view while a writer indexes.
 - Indexes on `kind`, `(repo, path)`, `src` and `dst` make the walks cheap at repository scale.

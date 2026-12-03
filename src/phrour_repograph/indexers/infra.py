@@ -1,9 +1,15 @@
 """Infrastructure indexer for Dockerfile, Compose, Kubernetes and Terraform.
 
 The YAML reader understands a small, documented subset: block mappings, block sequences,
-single-line scalars, inline `[a, b]` lists and `|` or `>` block scalars. It does not expand
-anchors, aliases, tags or multi-line flow collections. A mapping key needs a colon followed by
-a space or the end of the line, as YAML requires.
+single-line scalars, inline `[a, b]` lists and `|` or `>` block scalars. Anchors, aliases and
+merge keys are rejected with a clear ParseError instead of being half-parsed; nesting is capped
+at 64 levels and the token count at 400,000, so a hostile file fails alone. A mapping key needs
+a colon followed by a space or the end of the line, as YAML requires.
+
+Terraform is scanned structurally: comments, quoted strings and heredocs cannot move block
+boundaries; nested blocks, `for_each` and `variable` defaults are understood (default values
+are never stored, only their presence). CloudFormation templates (YAML or JSON) contribute
+resource and condition nodes with `Ref`, `Fn::GetAtt`, `Fn::If` and `Condition` edges.
 
 Environment variable names are recorded. Environment variable values are never read into a node
 or an edge. Guessed links are marked inferred and carry a confidence of 0.6 or less.
@@ -15,11 +21,12 @@ that named it is removed; only its edges go.
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
 from ..model import Edge, Node
-from . import Context
+from . import Context, ParseError
 
 NAME = "infra"
 
@@ -49,7 +56,9 @@ TF_KIND_BY_TYPE = {
 }
 
 ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-TF_BLOCK_RE = re.compile(r'^\s*(resource|module|data|provider)\s+"([^"]+)"(?:\s+"([^"]+)")?\s*\{')
+CFN_MARKER = "AWSTemplateFormatVersion"
+MAX_YAML_DEPTH = 64
+MAX_YAML_TOKENS = 400_000
 
 
 def matches(path: Path) -> bool:
@@ -61,8 +70,10 @@ def matches(path: Path) -> bool:
         return True
     if path.suffix == ".tf":
         return True
-    if path.suffix.lower() in YAML_SUFFIXES:
+    if path.suffix.lower() in YAML_SUFFIXES | {".json"}:
         head = _head(path)
+        if CFN_MARKER in head:
+            return True
         return bool(API_VERSION_RE.search(head) and KIND_RE.search(head))
     return False
 
@@ -75,6 +86,10 @@ def index(path: Path, context: Context, relative: str) -> tuple[list[Node], list
         return _index_compose(text, context, relative)
     if path.suffix == ".tf":
         return _index_terraform(text, context, relative)
+    if path.suffix.lower() == ".json" or CFN_MARKER in text or re.search(r"(?m)^Resources:\s*$", text):
+        nodes, edges = _index_cloudformation(text, context, relative)
+        if nodes or edges:
+            return nodes, edges
     return _index_kubernetes(text, context, relative)
 
 
@@ -221,7 +236,17 @@ def _scan(text: str) -> list[_Token]:
             continue
         indent = len(line) - len(line.lstrip(" "))
         tokens.append(_Token(indent, content, lineno))
+        if len(tokens) > MAX_YAML_TOKENS:
+            raise ParseError(f"file has more than {MAX_YAML_TOKENS} YAML tokens")
     return tokens
+
+
+def _reject_anchor(text: str) -> None:
+    """Anchors, aliases and merge keys are documented as unsupported; fail, never half-parse."""
+    if re.match(r"^(&|\*)[A-Za-z_][\w.-]*$", text) or text == "<<" or text.startswith("<<:"):
+        raise ParseError(
+            "YAML anchors, aliases or merge keys are not supported; rewrite the file with plain values"
+        )
 
 
 def _split_flow(inner: str) -> list[str]:
@@ -267,6 +292,26 @@ def _is_item(text: str) -> bool:
     return text == "-" or text.startswith("- ")
 
 
+def _split_key(text: str) -> tuple[str, str] | None:
+    """Split `key: value` at the first colon followed by a space or end, as YAML requires.
+
+    A colon inside the key (`Fn::If`, `!Ref x`) is not a separator. None when the line has
+    no mapping on it.
+    """
+    quote: str | None = None
+    for position, char in enumerate(text):
+        if quote:
+            if char == quote:
+                quote = None
+            continue
+        if char in "\"'":
+            quote = char
+            continue
+        if char == ":" and (position + 1 == len(text) or text[position + 1] in " \t"):
+            return text[:position], text[position + 1 :].strip()
+    return None
+
+
 def _is_mapping(text: str) -> bool:
     return bool(re.match(r"^[^\s][^:]*:(\s|$)", text))
 
@@ -275,27 +320,31 @@ def _parse_yaml(text: str):
     tokens = _scan(text)
     if not tokens:
         return {}
-    value, _ = _parse_block(tokens, 0, tokens[0].indent)
+    value, _ = _parse_block(tokens, 0, tokens[0].indent, 0)
     return value
 
 
-def _parse_block(tokens: list[_Token], position: int, indent: int):
+def _parse_block(tokens: list[_Token], position: int, indent: int, depth: int):
+    if depth > MAX_YAML_DEPTH:
+        raise ParseError(f"YAML nesting deeper than {MAX_YAML_DEPTH} levels")
     if _is_item(tokens[position].text):
-        return _parse_sequence(tokens, position, indent)
-    return _parse_mapping(tokens, position, indent)
+        return _parse_sequence(tokens, position, indent, depth)
+    return _parse_mapping(tokens, position, indent, depth)
 
 
-def _parse_mapping(tokens: list[_Token], position: int, indent: int):
+def _parse_mapping(tokens: list[_Token], position: int, indent: int, depth: int):
     result: dict = {}
     total = len(tokens)
     while position < total and tokens[position].indent == indent and not _is_item(tokens[position].text):
         token = tokens[position]
-        key, separator, rest = token.text.partition(":")
-        if not separator:
+        split = _split_key(token.text)
+        if split is None:
             position += 1
             continue
+        key, rest = split
+        _reject_anchor(key.strip())
         key = _scalar(key)
-        rest = rest.strip()
+        _reject_anchor(rest)
         position += 1
         if rest in {"|", ">", "|-", ">-", "|+", ">+"}:
             body: list[str] = []
@@ -308,24 +357,25 @@ def _parse_mapping(tokens: list[_Token], position: int, indent: int):
             result[key] = _scalar(rest)
             continue
         if position < total and tokens[position].indent > indent:
-            result[key], position = _parse_block(tokens, position, tokens[position].indent)
+            result[key], position = _parse_block(tokens, position, tokens[position].indent, depth + 1)
         elif position < total and tokens[position].indent == indent and _is_item(tokens[position].text):
-            result[key], position = _parse_sequence(tokens, position, indent)
+            result[key], position = _parse_sequence(tokens, position, indent, depth + 1)
         else:
             result[key] = None
     return result, position
 
 
-def _parse_sequence(tokens: list[_Token], position: int, indent: int):
+def _parse_sequence(tokens: list[_Token], position: int, indent: int, depth: int):
     result: list = []
     total = len(tokens)
     while position < total and tokens[position].indent == indent and _is_item(tokens[position].text):
         token = tokens[position]
         rest = token.text[1:].strip()
+        _reject_anchor(rest)
         position += 1
         if not rest:
             if position < total and tokens[position].indent > indent:
-                value, position = _parse_block(tokens, position, tokens[position].indent)
+                value, position = _parse_block(tokens, position, tokens[position].indent, depth + 1)
             else:
                 value = None
             result.append(value)
@@ -335,7 +385,7 @@ def _parse_sequence(tokens: list[_Token], position: int, indent: int):
             child_indent = tokens[position].indent if deeper else indent + 2
             token.indent = child_indent
             token.text = rest
-            value, position = _parse_mapping(tokens, position - 1, child_indent)
+            value, position = _parse_mapping(tokens, position - 1, child_indent, depth + 1)
             result.append(value)
             continue
         result.append(_scalar(rest))
@@ -481,7 +531,7 @@ def _index_dockerfile(text: str, context: Context, relative: str) -> tuple[list[
                     confidence=0.6,
                     path=relative,
                     line=lineno,
-                    attrs={"reason": "build input"},
+                    attrs={"reason": "build input", "heuristic": "copy-from-build-input"},
                 )
             )
         elif instruction == "USER":
@@ -818,62 +868,233 @@ def _index_kubernetes(text: str, context: Context, relative: str) -> tuple[list[
 
 # -- Terraform ------------------------------------------------------------------
 
+# Terraform and HCL are read with a line-based structural scanner. Comments (`#`, `//`,
+# `/* */`), quoted strings and heredocs (`<<EOF`, `<<-EOF`, `<<"EOF"`) are honoured, so a
+# brace inside a string or a heredoc can never move a block boundary. Nested blocks,
+# `for_each`/`count` and `variable` defaults are understood. A variable's default value is
+# never stored: only the fact that a default exists, so a committed secret cannot enter the
+# graph as a node attribute.
 
-def _code_lines(text: str) -> list[str]:
-    """Lines with trailing comments removed, for brace counting and block bodies only."""
-    stripped: list[str] = []
-    for raw in text.splitlines():
-        line = raw
-        for marker in ("//", "#"):
-            if marker in line:
-                line = line.split(marker, 1)[0]
-        stripped.append(line)
-    return stripped
+TF_MAX_DEPTH = 64
+_HEREDOC_RE = re.compile(r"<<(-?)\"?([A-Za-z_][A-Za-z0-9_]*)\"?\s*$")
 
 
-def _brace_delta(line: str) -> int:
-    delta = 0
+class _TfBlock:
+    __slots__ = ("words", "line", "attrs", "children", "body")
+
+    def __init__(self, words: list[str], line: int) -> None:
+        self.words = words
+        self.line = line
+        self.attrs: dict[str, str] = {}
+        self.children: list[_TfBlock] = []
+        self.body: list[str] = []
+
+
+def _tf_unquote(text: str) -> str:
+    text = text.strip()
+    if len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'":
+        return text[1:-1]
+    return text
+
+
+def _tf_words(text: str) -> list[str]:
+    """Whitespace-split a line, keeping quoted labels (resource "aws_instance" "web")."""
+    words: list[str] = []
+    current: list[str] = []
     quote: str | None = None
-    for char in line:
+    for char in text:
         if quote:
+            current.append(char)
+            if char == quote:
+                words.append(_tf_unquote("".join(current)))
+                current = []
+                quote = None
+            continue
+        if char in "\"'":
+            quote = char
+            current.append(char)
+            continue
+        if char.isspace():
+            if current:
+                words.append("".join(current))
+                current = []
+            continue
+        current.append(char)
+    if current:
+        words.append("".join(current))
+    return words
+
+
+def _tf_mask(text: str) -> str:
+    """Blank out quoted spans so brace and bracket counting ignores string content."""
+    out: list[str] = []
+    quote: str | None = None
+    for char in text:
+        if quote:
+            out.append(" ")
             if char == quote:
                 quote = None
-        elif char in "\"'":
-            quote = char
-        elif char == "{":
-            delta += 1
-        elif char == "}":
-            delta -= 1
-    return delta
-
-
-def _block_bodies(lines: list[str]) -> list[tuple[int, str, str, str, str]]:
-    """Return (line, section, type, name, body) for each top-level HCL block."""
-    blocks: list[tuple[int, str, str, str, str]] = []
-    position = 0
-    total = len(lines)
-    while position < total:
-        match = TF_BLOCK_RE.match(lines[position])
-        if not match:
-            position += 1
             continue
-        section, first, second = match.group(1), match.group(2), match.group(3)
-        depth = _brace_delta(lines[position])
-        body: list[str] = []
-        cursor = position + 1
-        while cursor < total and depth > 0:
-            depth += _brace_delta(lines[cursor])
-            if depth > 0:
-                body.append(lines[cursor])
-            cursor += 1
-        if section == "resource":
-            blocks.append((position + 1, section, first, second or "", "\n".join(body)))
-        elif section in {"module", "data"}:
-            blocks.append((position + 1, section, section, second or first, "\n".join(body)))
-        else:
-            blocks.append((position + 1, section, section, first, "\n".join(body)))
-        position = cursor
-    return blocks
+        if char in "\"'":
+            quote = char
+            out.append(" ")
+            continue
+        out.append(char)
+    return "".join(out)
+
+
+def _tf_strip(text: str) -> list[tuple[int, str]]:
+    """(lineno, code) per line with comments removed; strings kept, heredocs kept raw."""
+    lines: list[tuple[int, str]] = []
+    in_block_comment = False
+    for lineno, raw in enumerate(text.splitlines(), 1):
+        line = raw
+        if in_block_comment:
+            if "*/" in line:
+                in_block_comment = False
+                line = line.split("*/", 1)[1]
+            else:
+                lines.append((lineno, ""))
+                continue
+        out: list[str] = []
+        quote: str | None = None
+        position = 0
+        while position < len(line):
+            char = line[position]
+            if quote:
+                out.append(char)
+                if char == "\\" and quote == '"' and position + 1 < len(line):
+                    out.append(line[position + 1])
+                    position += 2
+                    continue
+                if char == quote:
+                    quote = None
+                position += 1
+                continue
+            if char in "\"'":
+                quote = char
+                out.append(char)
+                position += 1
+                continue
+            if char == "#" or line.startswith("//", position):
+                break
+            if line.startswith("/*", position):
+                rest = line[position + 2 :]
+                if "*/" in rest:
+                    line = "".join(out) + rest.split("*/", 1)[1]
+                    out = []
+                    position = 0
+                    continue
+                in_block_comment = True
+                break
+            out.append(char)
+            position += 1
+        lines.append((lineno, "".join(out).rstrip()))
+    return lines
+
+
+def _tf_blocks(lines: list[tuple[int, str]]) -> list[_TfBlock]:
+    """Structural scan into top-level blocks with children and attribute values.
+
+    Unclosed input is tolerated: whatever closed before the end is kept. A nesting deeper
+    than TF_MAX_DEPTH raises ParseError instead of recursing.
+    """
+    roots: list[_TfBlock] = []
+    stack: list[_TfBlock] = []
+    pending_list: tuple[_TfBlock, str, list[str], int] | None = None
+    heredoc: tuple[_TfBlock, str, list[str], str] | None = None
+    for lineno, code in lines:
+        stripped = code.strip()
+        if heredoc is not None:
+            block, name, parts, end = heredoc
+            if stripped == end:
+                block.attrs[name] = "\n".join(parts)
+                heredoc = None
+            else:
+                parts.append(code)
+            continue
+        if pending_list is not None:
+            block, name, parts, balance = pending_list
+            parts.append(stripped)
+            masked = _tf_mask(stripped)
+            balance += masked.count("[") + masked.count("{")
+            balance -= masked.count("]") + masked.count("}")
+            if stack:
+                stack[0].body.append(stripped)
+            if balance <= 0:
+                block.attrs[name] = " ".join(parts)
+                pending_list = None
+            continue
+        if not stripped:
+            continue
+        masked = _tf_mask(stripped)
+        assignment = re.match(r"^([A-Za-z_][\w-]*)\s*=\s*(.*)$", stripped)
+        if assignment and stack and "(" not in masked.split("=")[0]:
+            name, value = assignment.group(1), assignment.group(2).strip()
+            block = stack[-1]
+            stack[0].body.append(stripped)
+            if not value:
+                continue
+            heredoc_match = _HEREDOC_RE.search(value)
+            if heredoc_match:
+                heredoc = (block, name, [], heredoc_match.group(2))
+                continue
+            if value.startswith(("[", "{")):
+                balance = masked.count("[") + masked.count("{") - masked.count("]") - masked.count("}")
+                if balance > 0:
+                    pending_list = (block, name, [value], balance)
+                else:
+                    block.attrs[name] = value
+                continue
+            block.attrs[name] = value
+            continue
+        if "{" in masked:
+            head = stripped[: masked.index("{")].strip()
+            words = _tf_words(head) if head else []
+            block = _TfBlock(words, lineno)
+            if len(stack) + 1 > TF_MAX_DEPTH:
+                raise ParseError(f"HCL nesting deeper than {TF_MAX_DEPTH} at line {lineno}")
+            if stack:
+                stack[-1].children.append(block)
+            else:
+                roots.append(block)
+            stack.append(block)
+            if stack:
+                stack[0].body.append(stripped)
+            tail = masked[masked.index("{") :]
+            if tail.count("{") == tail.count("}"):
+                stack.pop()
+            continue
+        closes = masked.count("}")
+        if closes:
+            if stack:
+                stack[0].body.append(stripped)
+            for _ in range(closes):
+                if stack:
+                    stack.pop()
+            continue
+        if stack:
+            stack[0].body.append(stripped)
+    return roots
+
+
+def _tf_section(block: _TfBlock) -> tuple[str, str, str] | None:
+    """(section, type, name) for a top-level block, or None when the block is not a resource."""
+    words = block.words
+    if not words:
+        return None
+    section = words[0]
+    if section == "resource" and len(words) >= 3:
+        return section, words[1], words[2]
+    if section == "module" and len(words) >= 2:
+        return section, "module", words[1]
+    if section == "data" and len(words) >= 3:
+        return section, words[1], words[2]
+    if section == "provider" and len(words) >= 2:
+        return section, "provider", words[1]
+    if section == "variable" and len(words) >= 2:
+        return section, "variable", words[1]
+    return None
 
 
 def _terraform_node_key(context: Context, section: str, type_name: str, name: str) -> tuple[str, str]:
@@ -884,59 +1105,80 @@ def _terraform_node_key(context: Context, section: str, type_name: str, name: st
         return "dependency", f"dependency:{context.repo}:tf:module.{name}"
     if section == "data":
         return "dependency", f"dependency:{context.repo}:tf:data.{type_name}.{name}"
+    if section == "variable":
+        return "dependency", f"dependency:{context.repo}:tf:var.{name}"
     return "dependency", f"dependency:{context.repo}:tf:provider.{name}"
 
 
 def _index_terraform(text: str, context: Context, relative: str) -> tuple[list[Node], list[Edge]]:
     collector = _Collector(context.repo)
     file_key = _file_key(context.repo, relative)
-    lines = _code_lines(text)
-    blocks = _block_bodies(lines)
+    blocks = _tf_blocks(_tf_strip(text))
     declared: dict[str, str] = {}
+    prepared: list[tuple[_TfBlock, str, str]] = []
 
-    for line, section, type_name, name, _body in blocks:
+    for block in blocks:
+        sectioned = _tf_section(block)
+        if sectioned is None:
+            continue
+        section, type_name, name = sectioned
         kind, key = _terraform_node_key(context, section, type_name, name)
         declared[f"{type_name}.{name}"] = key
         if section == "module":
             declared[f"module.{name}"] = key
         if section == "data":
             declared[f"data.{type_name}.{name}"] = key
+        dynamic = "for_each" in block.attrs or "count" in block.attrs
         attrs = {"terraform_section": section, "terraform_type": type_name}
+        if section == "variable":
+            # The value is never read; a default in a variable can be a committed secret.
+            attrs["default_literal"] = "default" in block.attrs
+        if dynamic:
+            attrs["dynamic"] = True
         collector.node(
-            Node(kind=kind, key=key, name=name, repo=context.repo, path=relative, line=line, attrs=attrs)
+            Node(kind=kind, key=key, name=name, repo=context.repo, path=relative, line=block.line, attrs=attrs)
         )
-        collector.edge(Edge(src=file_key, dst=key, kind="defines", path=relative, line=line))
+        collector.edge(Edge(src=file_key, dst=key, kind="defines", path=relative, line=block.line))
+        prepared.append((block, kind, key))
 
-    for line, section, type_name, name, body in blocks:
-        kind, key = _terraform_node_key(context, section, type_name, name)
-        if kind == "container" or type_name == "docker_image":
-            for reference in re.findall(r'^\s*image\s*=\s*"([^"]+)"', body, re.MULTILINE):
-                if reference.startswith(("var.", "local.", "data.")):
-                    continue
-                collector.node(_image_node(context.repo, reference))
-                collector.edge(
-                    Edge(
-                        src=key,
-                        dst=f"image:{context.repo}:{reference}",
-                        kind="references",
-                        path=relative,
-                        line=line,
-                        attrs={"image": reference},
-                    )
+    for block, kind, key in prepared:
+        dynamic = "for_each" in block.attrs or "count" in block.attrs
+        provenance = "inferred" if dynamic else "observed"
+        confidence = 0.7 if dynamic else 1.0
+        heuristic = {"heuristic": "for-each-dynamic-expansion"} if dynamic else {}
+        body = "\n".join(block.body)
+
+        for reference in re.findall(r'^\s*image\s*=\s*"([^"]+)"', body, re.MULTILINE):
+            if reference.startswith(("var.", "local.", "data.")):
+                continue
+            collector.node(_image_node(context.repo, reference))
+            collector.edge(
+                Edge(
+                    src=key,
+                    dst=f"image:{context.repo}:{reference}",
+                    kind="references",
+                    provenance=provenance,
+                    confidence=confidence,
+                    path=relative,
+                    line=block.line,
+                    attrs={"image": reference, **heuristic},
                 )
+            )
 
         for target in re.findall(r"^\s*depends_on\s*=\s*\[([^\]]*)\]", body, re.MULTILINE):
             for item in re.findall(r"[A-Za-z_][\w.-]*\.[A-Za-z_][\w.-]*", target):
                 destination = declared.get(item)
-                if destination:
+                if destination and destination != key:
                     collector.edge(
                         Edge(
                             src=key,
                             dst=destination,
                             kind="depends_on",
+                            provenance=provenance,
+                            confidence=confidence,
                             path=relative,
-                            line=line,
-                            attrs={"declared_by": "depends_on"},
+                            line=block.line,
+                            attrs={"declared_by": "depends_on", **heuristic},
                         )
                     )
 
@@ -949,13 +1191,15 @@ def _index_terraform(text: str, context: Context, relative: str) -> tuple[list[N
                     src=key,
                     dst=destination,
                     kind="references",
+                    provenance=provenance,
+                    confidence=confidence,
                     path=relative,
-                    line=line,
-                    attrs={"terraform_reference": reference},
+                    line=block.line,
+                    attrs={"terraform_reference": reference, **heuristic},
                 )
             )
 
-        if kind in {"container", "service"}:
+        if kind in {"container", "service", "host"}:
             for literal in re.findall(r"^\s*(?:ports|port)\s*=\s*(\[[^\]]*\]|\d+)", body, re.MULTILINE):
                 for number in re.findall(r"\d+", literal):
                     spec_port = _port_number(int(number))
@@ -968,8 +1212,152 @@ def _index_terraform(text: str, context: Context, relative: str) -> tuple[list[N
                             src=key,
                             dst=f"port:{context.repo}:{port_number}/{protocol}",
                             kind="exposes",
+                            provenance=provenance,
+                            confidence=confidence,
                             path=relative,
-                            line=line,
+                            line=block.line,
+                            attrs=dict(heuristic),
                         )
                     )
+            for child in block.children:
+                if child.words and child.words[0] in {"ingress", "egress"}:
+                    low = child.attrs.get("from_port")
+                    high = child.attrs.get("to_port")
+                    if low and low.isdigit() and low == high:
+                        spec_port = _port_number(int(low))
+                        if spec_port:
+                            port_number, protocol = spec_port
+                            collector.node(_port_node(context.repo, port_number, protocol))
+                            collector.edge(
+                                Edge(
+                                    src=key,
+                                    dst=f"port:{context.repo}:{port_number}/{protocol}",
+                                    kind="exposes",
+                                    provenance=provenance,
+                                    confidence=confidence,
+                                    path=relative,
+                                    line=child.line,
+                                    attrs={"from": child.words[0], **heuristic},
+                                )
+                            )
+    return collector.result()
+
+
+# -- CloudFormation --------------------------------------------------------------
+
+CFN_KIND_BY_TYPE = {
+    "AWS::EC2::Instance": "host",
+    "AWS::EC2::VPC": "network",
+    "AWS::EC2::SecurityGroup": "network",
+    "AWS::ElasticLoadBalancingV2::LoadBalancer": "service",
+    "AWS::ElasticLoadBalancing::LoadBalancer": "service",
+    "AWS::RDS::DBInstance": "service",
+    "AWS::EKS::Cluster": "service",
+}
+
+
+def _is_cloudformation(data: object) -> bool:
+    return (
+        isinstance(data, dict)
+        and isinstance(data.get("Resources"), dict)
+        and (
+            "AWSTemplateFormatVersion" in data
+            or any(
+                isinstance(spec, dict) and str(spec.get("Type", "")).startswith("AWS::")
+                for spec in data["Resources"].values()
+            )
+        )
+    )
+
+
+def _cfn_refs(value: object, depth: int = 0) -> list[tuple[str, str]]:
+    """(kind, target) for Ref, Fn::GetAtt, Fn::If and Condition links inside a template value."""
+    found: list[tuple[str, str]] = []
+    if depth > TF_MAX_DEPTH:
+        return found
+    if isinstance(value, dict):
+        for key, inner in value.items():
+            if key == "Ref" and isinstance(inner, str):
+                found.append(("Ref", inner))
+            elif key == "Fn::GetAtt" and isinstance(inner, list) and inner and isinstance(inner[0], str):
+                found.append(("Fn::GetAtt", inner[0]))
+            elif key == "Fn::If" and isinstance(inner, list) and inner and isinstance(inner[0], str):
+                found.append(("Fn::If", inner[0]))
+            elif key == "Condition" and isinstance(inner, str):
+                found.append(("Condition", inner))
+            else:
+                found.extend(_cfn_refs(inner, depth + 1))
+    elif isinstance(value, list):
+        for item in value:
+            found.extend(_cfn_refs(item, depth + 1))
+    return found
+
+
+def _index_cloudformation(text: str, context: Context, relative: str) -> tuple[list[Node], list[Edge]]:
+    collector = _Collector(context.repo)
+    file_key = _file_key(context.repo, relative)
+    if text.lstrip().startswith(("{", "[")):
+        try:
+            data = json.loads(text)
+        except json.JSONDecodeError as error:
+            raise ParseError(f"invalid JSON template: {error}") from error
+    else:
+        data = _parse_yaml(text)
+    if not _is_cloudformation(data):
+        return [], []
+    assert isinstance(data, dict)
+    conditions = data.get("Conditions")
+    conditions = conditions if isinstance(conditions, dict) else {}
+    resources = data["Resources"]
+
+    for name in sorted(conditions):
+        key = f"control:{context.repo}:cfn-cond:{name}"
+        collector.node(
+            Node(
+                kind="control",
+                key=key,
+                name=name,
+                repo=context.repo,
+                path=relative,
+                attrs={"source": "cloudformation", "template_role": "condition"},
+            )
+        )
+        collector.edge(Edge(src=file_key, dst=key, kind="defines", path=relative))
+
+    for logical in sorted(resources):
+        spec = resources[logical]
+        if not isinstance(spec, dict):
+            continue
+        template_type = str(spec.get("Type", ""))
+        kind = CFN_KIND_BY_TYPE.get(template_type, "dependency")
+        key = f"{kind}:{context.repo}:cfn:{logical}"
+        collector.node(
+            Node(
+                kind=kind,
+                key=key,
+                name=logical,
+                repo=context.repo,
+                path=relative,
+                attrs={"source": "cloudformation", "template_type": template_type},
+            )
+        )
+        collector.edge(Edge(src=file_key, dst=key, kind="defines", path=relative))
+        for via, target in sorted(set(_cfn_refs(spec))):
+            if target in conditions:
+                destination = f"control:{context.repo}:cfn-cond:{target}"
+            elif target in resources and target != logical:
+                target_spec = resources[target]
+                target_type = str(target_spec.get("Type", "")) if isinstance(target_spec, dict) else ""
+                destination = f"{CFN_KIND_BY_TYPE.get(target_type, 'dependency')}:{context.repo}:cfn:{target}"
+            else:
+                continue
+            collector.edge(
+                Edge(
+                    src=key,
+                    dst=destination,
+                    kind="references",
+                    path=relative,
+                    attrs={"via": via},
+                )
+            )
     return collector.result()
