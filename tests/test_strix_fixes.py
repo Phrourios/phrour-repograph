@@ -219,3 +219,50 @@ def _h(root: Path) -> str:
     import hashlib
 
     return hashlib.sha256(str(root.resolve()).encode("utf-8")).hexdigest()[:8]
+
+
+def test_key_colon_item_keeps_sibling_keys(tmp_path: Path) -> None:
+    """Strix on #28: `- name:` followed by `port:` siblings must not fold them away,
+    and a catch-all `- host:` rule with `http:` as its sibling must still produce an endpoint."""
+    root = tmp_path / "k8s2"
+    svc = """apiVersion: v1
+kind: Service
+metadata:
+  name: api
+  namespace: default
+spec:
+  ports:
+    - name:
+      port: 8080
+      targetPort: 8080
+"""
+    ing = """apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: web
+  namespace: default
+spec:
+  rules:
+    - host:
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: api
+                port:
+                  number: 8080
+"""
+    write(root, "svc.yaml", svc)
+    write(root, "ing.yaml", ing)
+    graph = Graph(tmp_path / "g.db")
+    index_repository(graph, root)
+    row = graph.conn.execute(
+        "SELECT key, attrs FROM nodes WHERE kind = 'service'"
+    ).fetchall()
+    ports = " ".join(str(r["attrs"]) for r in row)
+    assert "8080" in ports, f"the - name:/port: shape lost its ports: {row}"
+    endpoints = graph.query(repo="k8s2", kind="endpoint")
+    assert endpoints, "catch-all - host: rule lost its endpoint"
+    graph.close()

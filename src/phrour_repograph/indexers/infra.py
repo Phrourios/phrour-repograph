@@ -461,24 +461,28 @@ def _parse_sequence(tokens: list[_Token], position: int, indent: int, depth: int
             result.append(value)
             continue
         if _is_mapping(rest) and rest.rstrip().endswith(":"):
-            # `- key:` with nothing after the colon: the item is one mapping whose key
-            # owns everything indented deeper, and any sibling keys of the item sit
-            # between the dash and that depth. Common in Kubernetes Ingress YAML.
+            # `- key:` with nothing after the colon. The item's own mapping starts at
+            # its content column (first byte after the dash): keys at that column are
+            # the item's siblings, and only a block indented PAST it belongs to `key`.
+            # Common in Kubernetes: `- http:` owning a deeper `paths:` list, and
+            # `- name:` followed by its `port:` sibling.
             key = _scalar(rest.rstrip()[:-1])
             if key.endswith(":"):
                 result.append(_scalar(rest))
                 continue
+            after_dash = token.text[1:]
+            content = token.indent + 1 + (len(after_dash) - len(after_dash.lstrip()))
             value = None
             block_indent = None
-            if position < total and tokens[position].indent > indent:
+            if position < total and tokens[position].indent > content:
                 block_indent = tokens[position].indent
                 value, position = _parse_block(tokens, position, block_indent, depth + 1)
             item = {key: value}
             if (
-                block_indent is not None
-                and position < total
-                and indent < tokens[position].indent < block_indent
+                position < total
+                and indent < tokens[position].indent
                 and not _is_item(tokens[position].text)
+                and (tokens[position].indent <= content or (block_indent is not None and tokens[position].indent < block_indent))
             ):
                 siblings, position = _parse_mapping(tokens, position, tokens[position].indent, depth + 1)
                 item.update(siblings)

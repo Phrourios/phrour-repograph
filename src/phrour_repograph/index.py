@@ -84,6 +84,11 @@ class Summary:
         }
 
 
+def _printable(text: str) -> str:
+    """Drop control bytes and non-ASCII: safe to print, safe to key with."""
+    return "".join(ch for ch in text if 0x20 < ord(ch) < 0x7F)
+
+
 def _secret_like(path: Path) -> bool:
     return path.name in SECRET_NAMES or path.suffix.lower() in SECRET_SUFFIXES
 
@@ -466,9 +471,9 @@ def repo_identity(root: Path) -> str:
         digest = hashlib.sha256(str(root).encode("utf-8")).hexdigest()[:8]
         # The directory name is the operator's choice, but it still reaches terminals
         # and keys: keep printable ASCII and let the hash carry identity.
-        safe = "".join(ch for ch in root.name if 0x20 < ord(ch) < 0x7F) or "checkout"
+        safe = _printable(root.name) or "checkout"
         return f"{safe}-{digest}"
-    return root.name
+    return _printable(root.name) or "directory"
 
 
 def index_repository(
@@ -580,8 +585,11 @@ def index_repository(
     roots = graph.repo_roots(repo)
     other_trees = [item for item in roots if item != str(root)]
     if other_trees:
+        # Paths can arrive through submodules, so even this message is filtered: an
+        # escape byte in a name must not rewrite the terminal it is printed in.
         summary.warning = (
-            f"'{repo}' has more than one working tree: indexing {root} while {', '.join(other_trees)} "
+            f"'{_printable(repo)}' has more than one working tree: indexing {_printable(str(root))} "
+            f"while {', '.join(_printable(item) for item in other_trees)} "
             "is also recorded. Files missing here were NOT deleted (they belong to the other tree). "
             "To index both apart, give one a name: index --repo NAME PATH"
         )
