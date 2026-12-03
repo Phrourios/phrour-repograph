@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -117,19 +118,31 @@ def sha256_file(path: Path) -> str:
 
 
 def now_iso(explicit: str | None = None) -> str:
+    """UTC stamp for this run. SOURCE_DATE_EPOCH pins it for reproducible exports."""
     if explicit:
         parsed = datetime.fromisoformat(explicit.replace("Z", "+00:00"))
         if parsed.tzinfo is None:
             parsed = parsed.replace(tzinfo=timezone.utc)
         return parsed.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    epoch = os.environ.get("SOURCE_DATE_EPOCH")
+    if epoch and epoch.isdigit():
+        return datetime.fromtimestamp(int(epoch), tz=timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
     return datetime.now(tz=timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
-def index_repository(graph: Graph, root: Path, *, now: str | None = None, force: bool = False) -> Summary:
+def canonical_path(path: str) -> str:
+    """Repo-relative POSIX NFC path: the one path form this store keeps."""
+    return unicodedata.normalize("NFC", path.replace("\\", "/"))
+
+
+def index_repository(
+    graph: Graph, root: Path, *, now: str | None = None, force: bool = False, repo: str | None = None
+) -> Summary:
     root = root.resolve()
     if not root.is_dir():
         raise NotADirectoryError(f"not a directory: {root}")
-    repo = root.name
+    # --repo lets two same-named checkouts keep distinct node keys.
+    repo = unicodedata.normalize("NFC", repo) if repo else root.name
     summary = Summary(repo=repo)
     stamp = now_iso(now)
     context = Context(repo=repo, root=root)
@@ -157,7 +170,7 @@ def index_repository(graph: Graph, root: Path, *, now: str | None = None, force:
 
     # Pass 2: hash, skip unchanged, index changed.
     for path in candidates:
-        relative = path.relative_to(root).as_posix()
+        relative = canonical_path(path.relative_to(root).as_posix())
         seen.add(relative)
         size = path.stat().st_size
         if size > MAX_FILE_BYTES:
