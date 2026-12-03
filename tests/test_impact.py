@@ -7,7 +7,6 @@ working git, and the rest of the tests use the indexed graph.
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import subprocess
 import sys
@@ -31,10 +30,9 @@ from phrour_repograph.model import Edge, Node  # noqa: E402
 from phrour_repograph.report import build_record, dataset_sha256, write_record  # noqa: E402
 from phrour_repograph.select_tests import select  # noqa: E402
 
-# Optional external Security Evidence Format 1.0 validator for the record test below.
-# Set SEF_VALIDATOR to its path locally; the test skips when unset, so public
-# checkouts and published artifacts carry no workspace-specific path.
-VALIDATOR = Path(os.environ.get("SEF_VALIDATOR", ""))
+# The Security Evidence Format 1.0 validator, vendored at vendor/sef (PROVENANCE.md).
+# It is stdlib-only, so this end-to-end check needs no extra packages.
+VALIDATOR = Path(__file__).resolve().parents[1] / "vendor" / "sef" / "validators" / "validate.py"
 
 AUTH = """\
 def login(token):
@@ -203,11 +201,10 @@ def test_subject_hash_covers_the_indexed_files(graph: Graph, repo: Path) -> None
 
 def test_record_validates_with_sef_validator(tmp_path: Path, graph: Graph, repo: Path) -> None:
     if not VALIDATOR.is_file():
-        pytest.skip("SEF validator is not present")
-    try:
-        import jsonschema  # noqa: F401
-    except ImportError:
-        pytest.skip("jsonschema is not installed")
+        pytest.fail(
+            "vendor/sef is missing files: restore the vendored schema per vendor/sef/PROVENANCE.md",
+            pytrace=False,
+        )
     graph.upsert_node(
         Node(
             kind="control",

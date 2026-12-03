@@ -12,7 +12,6 @@ from phrour_repograph.graph import (
     Graph,
     StoreVersionError,
     UntrustedDatabaseError,
-    _is_network_fs,
 )
 from phrour_repograph.model import Edge, Node
 
