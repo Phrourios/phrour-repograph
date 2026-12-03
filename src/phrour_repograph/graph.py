@@ -439,7 +439,8 @@ class Graph:
         """
         self.conn.execute(
             "DELETE FROM nodes WHERE repo=? AND path=? AND NOT EXISTS ("
-            "  SELECT 1 FROM edges e WHERE e.dst = nodes.key AND e.path IS NOT ?"
+            "  SELECT 1 FROM edges e WHERE e.dst = nodes.key"
+            "    AND e.path <> '' AND e.path IS NOT ?"
             ")",
             (repo, path, path),
         )

@@ -489,3 +489,43 @@ def test_referenced_service_survives_the_manifest_that_defined_it(tmp_path: Path
     assert node2 is not None and node2["path"] == "docker-compose-b.yml", node2
     graph.close()
     graph2.close()
+
+
+def test_deleted_service_with_inferred_edges_is_not_a_phantom(tmp_path: Path) -> None:
+    """Strix on #28 round 6: repo-wide inference edges (path '') must not count as
+    another file's evidence; a deleted service must actually go away."""
+    root = tmp_path / "phantom"
+    write(root, "docker-compose.yml", """services:
+  api:
+    image: ghcr.io/acme/api:1
+    ports:
+      - "8000:8000"
+""")
+    write(root, "main.py", "from flask import Flask\n\napp = Flask(__name__)\n\n@app.route('/status')\ndef status():\n    return {}\n")
+    graph = Graph(tmp_path / "g.db")
+    index_repository(graph, root)
+    assert graph.get("service:phantom:api") is not None
+    inferred = graph.conn.execute(
+        "SELECT COUNT(*) FROM edges WHERE (src = 'service:phantom:api' OR dst = 'service:phantom:api') AND path = ''"
+    ).fetchone()[0]
+    assert inferred >= 1, "fixture produced no inference edge to protect"
+    (root / "docker-compose.yml").unlink()
+    index_repository(graph, root)
+    assert graph.get("service:phantom:api") is None, "phantom service kept alive by its own inference edges"
+    graph.close()
+
+
+def test_quoted_compose_service_keys_find_their_line(tmp_path: Path) -> None:
+    """The per-file line map must match quoted keys, which the old per-name regex never did."""
+    root = tmp_path / "quoted"
+    write(root, "docker-compose.yml", """services:
+  "db":
+    image: postgres:17
+    ports:
+      - "5432:5432"
+""")
+    graph = Graph(tmp_path / "g.db")
+    index_repository(graph, root)
+    node = graph.get("service:quoted:db")
+    assert node is not None and node["line"] == 2, node
+    graph.close()

@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed (Strix review of PR #28, round 6)
+- Repo-wide inference edges (created with an empty path) no longer count as
+  another file's evidence in node cleanup: a removed or renamed manifest's
+  service really goes away instead of lingering as a phantom that makes the
+  endpoint linker refuse the exposure.
+- Compose service line lookup scans the file once (`_first_lines`), not once per
+  service: a manifest with thousands of services indexes in linear time, and
+  quoted keys (`"db":`) now find their line.
+
 ### Fixed (Strix review of PR #28, round 5)
 - Node cleanup keeps a node while any other file's edge still targets it (not
   just `defines`), so removing the manifest that defines a service no longer

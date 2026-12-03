@@ -272,12 +272,24 @@ def _port_number(value) -> tuple[int, str] | None:
     return number, protocol
 
 
-def _line_of(text: str, name: str) -> int | None:
-    pattern = re.compile(rf"^\s*{re.escape(name)}:\s*$")
+_MAPPING_KEY_RE = re.compile(r'^\s*(?:"([^"]+)"|([^":#\s]+))\s*:\s*$')
+
+
+def _first_lines(text: str) -> dict[str, int]:
+    """First line of every mapping key in one pass, quoted or plain.
+
+    Replacing a per-name rescan of the whole file: a manifest with many services
+    was quadratic, and a quoted key (`"db":`) never matched and always scanned to
+    end of file.
+    """
+    lines: dict[str, int] = {}
     for lineno, raw in enumerate(text.splitlines(), 1):
-        if pattern.match(raw):
-            return lineno
-    return None
+        match = _MAPPING_KEY_RE.match(raw)
+        if not match:
+            continue
+        key = match.group(1) if match.group(1) is not None else match.group(2)
+        lines.setdefault(key, lineno)
+    return lines
 
 
 # -- YAML subset ----------------------------------------------------------------
@@ -697,12 +709,13 @@ def _index_compose(text: str, context: Context, relative: str) -> tuple[list[Nod
             attrs={**node.attrs, **extra},
         )
 
+    first_lines = _first_lines(text)
     for service_name, spec in services.items():
         if not isinstance(spec, dict):
             spec = {}
         name = str(service_name)
         service_key = f"service:{context.repo}:{name}"
-        line = _line_of(text, name)
+        line = first_lines.get(name)
         collector.node(
             Node(
                 kind="service",
