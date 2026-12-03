@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Two distinct files that canonicalise to one key (a POSIX `a\\b.py` name next to `a/b.py`, or a
+  precomposed filename next to its decomposed twin) no longer overwrite each other silently. The
+  first file keeps the key; the second is refused with a `collision` error naming both paths, and
+  the refusal repeats on every run (`index --verbose` shows it). Found by the Strix review,
+  2026-12-03.
+
 ## [0.1.0] - 2026-12-03
 
 First release. Started 2026-11-29 as an internal scaffold named CyberGraph; renamed before

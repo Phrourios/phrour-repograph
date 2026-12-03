@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import sys
+import unicodedata
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -416,3 +417,34 @@ def test_full_repository_summary(tmp_path):
     assert stats["edges"]["exposes"] >= 4
     assert graph.file_record("demo", "README.md")["indexer"] == "docs"
     graph.close()
+
+
+# -- path canonicalisation collisions (Strix finding 2026-12-03) ----------------
+
+
+def test_backslash_collision_is_refused(tmp_path):
+    graph, summary, root = build(
+        tmp_path,
+        {"a/b.py": "def keep(): pass\n", "a\\b.py": "def hidden(): pass\n"},
+        name="clash",
+    )
+    assert summary.indexed == 1 and summary.failed == 1
+    joined = " ".join(summary.errors)
+    assert "collision" in joined and "a\\\\b.py" in joined and "a/b.py" in joined
+    paths = {r[0] for r in graph.conn.execute("select path from nodes where kind='file'")}
+    assert "a/b.py" in paths and sum(1 for p in paths if p == "a/b.py") == 1
+    # The refused file is retried, never cached as indexed: the warning repeats.
+    again = index_repository(graph, root, now="2026-11-28T00:00:00Z")
+    assert again.failed == 1 and any("collision" in e for e in again.errors)
+
+
+def test_nfc_nfd_twin_collision_is_refused(tmp_path):
+    graph, summary, _root = build(
+        tmp_path,
+        {"\u00e9.py": "nfc = 1\n", "e\u0301.py": "nfd = 1\n"},
+        name="twins",
+    )
+    assert summary.failed == 1 and any("collision" in e for e in summary.errors)
+    paths = {r[0] for r in graph.conn.execute("select path from nodes where kind='file'")}
+    py = [p for p in paths if p.endswith(".py")]
+    assert len(py) == 1 and unicodedata.is_normalized("NFC", py[0])
