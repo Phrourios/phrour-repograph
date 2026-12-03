@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__
+from .index import repo_identity
 from .graph import Graph
 from .impact import Impact, analyze as analyze_impact, changed_files_from_git
 
@@ -202,7 +203,7 @@ def _impact(graph: Graph, root: str, since: str | None, files: list[str] | None)
         raise RpcError(-32602, f"root is not a directory: {root}")
     changed = _changed(base, since, files)
     try:
-        return analyze_impact(graph, base.resolve().name, changed)
+        return analyze_impact(graph, repo_identity(base.resolve()), changed)
     except ValueError as error:
         raise RpcError(-32602, str(error)) from error
 

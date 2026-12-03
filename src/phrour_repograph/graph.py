@@ -25,8 +25,10 @@ from typing import Iterable
 from . import __version__
 from .model import ONTOLOGY_VERSION, Edge, Node
 
-# PRAGMA user_version is mapped 1:1 to the ontology version: "0.1" -> 1.
-CURRENT_SCHEMA_VERSION = 1
+# PRAGMA user_version is mapped 1:1 to the ontology version: "0.1" -> 1, "0.2" -> 2.
+# 2: ontology 0.2 (endpoint, middleware, handles, sits_before, routes_to) plus repository
+# identity by origin slug. Stores from 0.1.x are refused with the rebuild hint.
+CURRENT_SCHEMA_VERSION = 2
 
 _REBUILD_HINT = "this index is disposable; delete the file and run: phrour-repograph index ."
 
@@ -226,6 +228,11 @@ def _check_user_version(conn: sqlite3.Connection) -> None:
         raise StoreVersionError(
             f"graph store was written by a newer tool (schema version {stored}, "
             f"this tool knows {CURRENT_SCHEMA_VERSION}). {_REBUILD_HINT}"
+        )
+    if stored > 0:
+        raise StoreVersionError(
+            f"graph store was written by an older tool (schema version {stored}, "
+            f"this tool needs {CURRENT_SCHEMA_VERSION}). {_REBUILD_HINT}"
         )
     if legacy:
         raise StoreVersionError(
@@ -582,11 +589,21 @@ class Graph:
             "SELECT kind, COUNT(*) AS n FROM edges GROUP BY kind ORDER BY kind"
         ).fetchall()
         files = self.conn.execute("SELECT COUNT(*) AS n FROM files").fetchone()["n"]
+        repos: dict[str, dict] = {}
+        for row in self.conn.execute(
+            "SELECT repo, COUNT(*) AS n FROM nodes WHERE repo IS NOT NULL GROUP BY repo ORDER BY repo"
+        ):
+            repos[row["repo"]] = {"nodes": row["n"], "files": 0}
+        for row in self.conn.execute("SELECT repo, COUNT(*) AS n FROM files GROUP BY repo"):
+            repos.setdefault(row["repo"], {"nodes": 0})["files"] = row["n"]
         return {
             "ontology": ONTOLOGY_VERSION,
             "files": files,
             "nodes": {row["kind"]: row["n"] for row in node_rows},
             "edges": {row["kind"]: row["n"] for row in edge_rows},
+            # What one database answers for: every repo and what it holds. A workspace
+            # shows every member here, keyed by repo identity (origin slug or name+hash).
+            "repos": dict(sorted(repos.items())),
         }
 
     def export(self) -> dict:

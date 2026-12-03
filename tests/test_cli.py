@@ -16,6 +16,7 @@ if str(SRC) not in sys.path:
 
 from phrour_repograph.cli import main  # noqa: E402
 from phrour_repograph.graph import Graph  # noqa: E402
+from phrour_repograph.index import repo_identity as _repo_identity  # noqa: E402
 from phrour_repograph.model import Edge, Node  # noqa: E402
 
 AUTH = """\
@@ -70,6 +71,10 @@ def commit(root: Path, message: str) -> None:
     )
 
 
+def identity(root: Path) -> str:
+    return _repo_identity(root)
+
+
 @pytest.fixture()
 def repo(tmp_path: Path) -> Path:
     if shutil.which("git") is None:
@@ -106,7 +111,7 @@ def test_init_creates_the_database(tmp_path: Path, capsys) -> None:
 def test_index_json_reports_counts(db: str, repo: Path, capsys) -> None:
     code, data = run_json(capsys, ["--db", db, "index", str(repo), "--json"])
     assert code == 0
-    assert data["repo"] == repo.name
+    assert data["repo"] == identity(repo)
     assert data["indexed"] >= 3
     assert data["nodes"] > 0
 
@@ -124,7 +129,7 @@ def test_query_json_returns_a_module(db: str, repo: Path, capsys) -> None:
     main(["--db", db, "index", str(repo)])
     capsys.readouterr()
     code, data = run_json(
-        capsys, ["--db", db, "query", "--repo", repo.name, "--kind", "module", "--json"]
+        capsys, ["--db", db, "query", "--repo", identity(repo), "--kind", "module", "--json"]
     )
     assert code == 0
     assert any(node["name"] == "auth" for node in data)
@@ -134,7 +139,7 @@ def test_impact_files_json_reaches_the_api_module(db: str, repo: Path, capsys) -
     code, data = run_json(capsys, ["--db", db, "impact", str(repo), "--files", "auth.py", "--json"])
     assert code == 0
     affected = {item["key"] for item in data["impact"]["affected"]}
-    assert f"module:{repo.name}:api" in affected
+    assert f"module:{identity(repo)}:api" in affected
     tests = [item["name"] for item in data["impact"]["tests"]]
     assert tests == ["test_login"]
 
@@ -162,14 +167,14 @@ def test_impact_exits_one_when_a_security_node_is_affected(db: str, repo: Path, 
     graph.upsert_node(
         Node(
             kind="vulnerability",
-            key=f"vuln:{repo.name}:auth-bypass",
+            key=f"vuln:{identity(repo)}:auth-bypass",
             name="auth bypass",
-            repo=repo.name,
+            repo=identity(repo),
             path="api.py",
         )
     )
     graph.upsert_edge(
-        Edge(src=f"module:{repo.name}:api", dst=f"vuln:{repo.name}:auth-bypass", kind="affects")
+        Edge(src=f"module:{identity(repo)}:api", dst=f"vuln:{identity(repo)}:auth-bypass", kind="affects")
     )
     graph.conn.commit()
     graph.close()
@@ -218,7 +223,7 @@ def test_lens_reports_security_nodes(db: str, repo: Path, capsys) -> None:
     capsys.readouterr()
     graph = Graph(db)
     graph.upsert_node(
-        Node(kind="rule", key="rule:demo:one", name="rule one", repo=repo.name)
+        Node(kind="rule", key="rule:demo:one", name="rule one", repo=identity(repo))
     )
     graph.conn.commit()
     graph.close()
