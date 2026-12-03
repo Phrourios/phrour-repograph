@@ -14,6 +14,15 @@ All notable changes to this project are documented here. The format follows
   the refusal repeats on every run (`index --verbose` shows it). Found by the Strix review,
   2026-12-03.
 
+## [0.1.2] - 2026-12-03
+
+### Fixed
+
+- Tests: the shipped sdist carried two more internal references (a decision ID in
+  `tests/test_mcp.py`, a workspace sibling path in `tests/test_impact.py`). The SEF validator
+  is now found through the `SEF_VALIDATOR` environment variable and the test skips when unset,
+  so published artifacts hold no workspace-specific paths.
+
 ## [0.1.1] - 2026-12-03
 
 ### Fixed
