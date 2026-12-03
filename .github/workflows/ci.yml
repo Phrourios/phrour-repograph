@@ -14,7 +14,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ["ubuntu-latest", "macos-latest", "windows-latest"]
+        # macOS runners bill on every GitHub plan, Free included, and the org does not
+        # pay for them; the macOS leg is manual - run `python3 -m pytest -q` on a Mac
+        # before release (the operator's machine covers it).
+        os: ["ubuntu-latest", "windows-latest"]
         python-version: ["3.11", "3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5

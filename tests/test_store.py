@@ -149,13 +149,14 @@ def test_vacuum_into_is_single_file(tmp_path):
     reader.close()
 
 
-def test_network_filesystem_detection(monkeypatch, tmp_path):
+def test_network_fs_linux_mounts_parser(monkeypatch, tmp_path):
     from phrour_repograph import graph as graph_module
 
     fake = tmp_path / "proc-mounts"
     fake.write_text(
         "/dev/sda1 / ext4 rw 0 0\n"
-        "server:/share /mnt/share nfs4 rw 0 0\n",
+        "server:/share /mnt/share nfs4 rw 0 0\n"
+        "/dev/nvme0n1 /home xfs rw 0 0\n",
         encoding="utf-8",
     )
     real_open = open
@@ -166,10 +167,45 @@ def test_network_filesystem_detection(monkeypatch, tmp_path):
         return real_open(target, *args, **kwargs)
 
     monkeypatch.setattr("builtins.open", patched_open)
-    assert _is_network_fs(pathlib.Path("/mnt/share/db/graph.db")) is True
-    assert _is_network_fs(pathlib.Path("/home/user/graph.db")) is False
-    assert graph_module._journal_mode(pathlib.Path("/mnt/share/graph.db")) == "DELETE"
-    assert graph_module._journal_mode(pathlib.Path("/home/user/graph.db")) == "WAL"
+    assert graph_module._network_fs_linux("/mnt/share/db/graph.db") is True
+    assert graph_module._network_fs_linux("/home/user/graph.db") is False
+    assert graph_module._network_fs_linux("/mnt/sharex/graph.db") is False  # prefix, not mount
+
+
+def test_network_fs_windows_drive_type(monkeypatch):
+    from phrour_repograph import graph as graph_module
+
+    monkeypatch.setattr(
+        graph_module,
+        "_win_get_drive_type",
+        lambda drive: 3 if drive in ("V:\\", "\\\\nas\\share\\") else 1,
+    )
+    assert graph_module._network_fs_windows(pathlib.Path("V:\\graphs\\g.db")) is True
+    assert graph_module._network_fs_windows(pathlib.Path("C:\\users\\t\\g.db")) is False
+    assert graph_module._network_fs_windows(pathlib.Path("\\\\nas\\share\\graphs\\g.db")) is True
+
+
+def test_network_fs_darwin_mount_parser(monkeypatch):
+    from phrour_repograph import graph as graph_module
+
+    monkeypatch.setattr(
+        graph_module,
+        "_darwin_mount_lines",
+        lambda: [
+            "server:/share on /Volumes/share (nfs, nodev, nosuid, mounted by t)",
+            "/dev/disk3s1s1 on / (apfs, sealed, local, read-only)",
+        ],
+    )
+    assert graph_module._network_fs_darwin("/Volumes/share/g.db") is True
+    assert graph_module._network_fs_darwin("/Users/t/g.db") is False
+
+
+def test_journal_mode_follows_network_flag(monkeypatch, tmp_path):
+    from phrour_repograph import graph as graph_module
+
+    monkeypatch.setattr(graph_module, "_is_network_fs", lambda p: str(p).startswith(str(tmp_path / "nas")))
+    assert graph_module._journal_mode(tmp_path / "nas" / "g.db") == "DELETE"
+    assert graph_module._journal_mode(tmp_path / "g.db") == "WAL"
 
 
 def test_two_repos_same_relative_path_do_not_collide(tmp_path):

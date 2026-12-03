@@ -18,6 +18,7 @@ import json
 import os
 import re
 import sqlite3
+import sys
 from pathlib import Path
 from typing import Iterable
 
@@ -108,17 +109,15 @@ _ALLOWED_INDEXES_PREFIXES = ("sqlite_autoindex_",)
 _ALLOWED_INDEXES = {"nodes_kind", "nodes_path", "edges_src", "edges_dst"}
 
 _NETWORK_FS_TYPES = {
-    "nfs", "nfs4", "cifs", "smb", "smb2", "smb3", "smbfs", "fuse.smbfs",
+    "nfs", "nfs4", "cifs", "smb", "smb2", "smb3", "smbfs", "fuse.smbfs", "afpfs",
     "glusterfs", "sshfs", "9p", "vboxsf", "ncpfs", "afs", "ceph", "lustre",
 }
 
+_DRIVE_REMOTE = 3  # Win32 GetDriveTypeW: the drive is a network (mapped) drive.
 
-def _is_network_fs(path: Path) -> bool:
-    """True when `path` lives on a known network filesystem (Linux; False elsewhere)."""
-    try:
-        resolved = path.resolve()
-    except OSError:
-        return False
+
+def _network_fs_linux(resolved: str) -> bool:
+    """Linux: longest-matching mount point in /proc/mounts, type in _NETWORK_FS_TYPES."""
     best_mount = ""
     best_type = ""
     try:
@@ -128,12 +127,79 @@ def _is_network_fs(path: Path) -> bool:
                 if len(parts) < 3:
                     continue
                 mount, fstype = parts[1], parts[2]
-                if str(resolved) == mount or str(resolved).startswith(mount.rstrip("/") + "/"):
+                if resolved == mount or resolved.startswith(mount.rstrip("/") + "/"):
                     if len(mount) > len(best_mount):
                         best_mount, best_type = mount, fstype
     except OSError:
         return False
     return best_type in _NETWORK_FS_TYPES
+
+
+def _win_get_drive_type(drive_root: str) -> int:
+    """Win32 GetDriveTypeW for a drive root such as `V:\\`. Seam for tests."""
+    import ctypes
+
+    return int(ctypes.windll.kernel32.GetDriveTypeW(drive_root))
+
+
+_WIN_ROOT_RE = re.compile(r"^(?:([A-Za-z]:)|\\\\[^\\]+\\[^\\]+)")
+
+
+def _network_fs_windows(path: Path) -> bool:
+    """Windows: a mapped drive or UNC share (GetDriveTypeW == DRIVE_REMOTE) is a network mount."""
+    text = str(path)
+    match = _WIN_ROOT_RE.match(text)
+    if not match:
+        return False
+    root = match.group(1) + "\\" if match.group(1) else text[: match.end()] + "\\"
+    try:
+        return _win_get_drive_type(root) == _DRIVE_REMOTE
+    except Exception:
+        return False
+
+
+def _darwin_mount_lines() -> list[str]:
+    """Output lines of `mount`. Seam for tests."""
+    import subprocess
+
+    try:
+        done = subprocess.run(["mount"], capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    return done.stdout.splitlines() if done.returncode == 0 else []
+
+
+_MOUNT_LINE_RE = re.compile(r" on (\S+) \(([^,()]+)")
+
+
+def _network_fs_darwin(resolved: str) -> bool:
+    """macOS: `mount` prints `server:/x on /Volumes/x (nfs, ...)`; check the mount type."""
+    best_mount = ""
+    best_type = ""
+    for line in _darwin_mount_lines():
+        match = _MOUNT_LINE_RE.search(line)
+        if not match:
+            continue
+        mount, fstype = match.group(1), match.group(2)
+        if resolved == mount or resolved.startswith(mount.rstrip("/") + "/"):
+            if len(mount) > len(best_mount):
+                best_mount, best_type = mount, fstype
+    return best_type in _NETWORK_FS_TYPES
+
+
+def _is_network_fs(path: Path) -> bool:
+    """True when `path` lives on a known network filesystem on this OS (else False)."""
+    try:
+        resolved = str(path.resolve())
+    except OSError:
+        return False
+    if sys.platform.startswith("linux"):
+        return _network_fs_linux(resolved)
+    if os.name == "nt":
+        return _network_fs_windows(path)
+    if sys.platform == "darwin":
+        return _network_fs_darwin(resolved)
+    return False
 
 
 def _journal_mode(path: Path) -> str:
