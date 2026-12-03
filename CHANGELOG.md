@@ -14,15 +14,37 @@ All notable changes to this project are documented here. The format follows
   the refusal repeats on every run (`index --verbose` shows it). Found by the Strix review,
   2026-12-03.
 
-## [0.1.0] - 2026-12-03
+## [0.1.1] - 2026-12-03
 
-First release. Started 2026-11-29 as an internal scaffold named CyberGraph; renamed before
-any public release (decision D-061, `docs/NAME-CHECK.md`). Index databases written under the
-old default path are not migrated: run `phrour-repograph index .` again.
+### Fixed
+
+- README: `python3 -m phrour_repograph.mcp` (the hyphenated module name was not importable);
+  banner image as an absolute URL so it renders on the PyPI project page; the "What works" MCP
+  bullet now names the protocols the server actually speaks (`2026-07-28`, `2025-11-25`);
+  `search` listed with the other graph queries; duplicate `mcp-name` registry comment removed.
+- Public text: internal workspace paths (`../security-evidence-schema`, `../docs/boundaries.md`,
+  `../AGENTS.md`) and decision-log IDs removed from README, ROADMAP, CHANGELOG, CONTRIBUTING,
+  TRADEMARK, DEPRECATION, `docs/ontology.md` and the shipped package docstrings.
+- Standards list: MITRE ATT&CK replaces a tree-sitter reference the project does not use.
 
 ### Added
 
-- Licence: all rights reserved, Soteria Solutions LLC (decision D-063, 2026-12-03);
+- `impact --no-index`: analyse the database exactly as it is, writing nothing; warns on stderr
+  when the repository is absent so an empty answer is never mistaken for a clean one.
+- Concurrency test: a re-indexing writer and a reader on the same WAL database with no lock
+  errors (`busy_timeout` 5000 ms proven under load).
+- `pyproject.toml`: keywords, PyPI classifiers, and a `dev` extra (`pytest`) so
+  `pip install -e ".[dev]"` works.
+
+## [0.1.0] - 2026-12-03
+
+First release. Started 2026-11-29 as an internal scaffold named CyberGraph; renamed before
+any public release (`docs/NAME-CHECK.md`). Index databases written under the old default path
+are not migrated: run `phrour-repograph index .` again.
+
+### Added
+
+- Licence: all rights reserved, Soteria Solutions LLC (2026-12-03);
   see `LICENSE` and `CONTRIBUTING.md`.
 - A persistent cybersecurity graph of code and infrastructure in one SQLite file, with
   deterministic queries: `init`, `index` (with `--workspace`, `--repo`, `--force`,

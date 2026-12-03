@@ -79,4 +79,5 @@ All edges go from `src` to `dst`. The kind names the relationship, and the direc
 1. Add the kind to `NODE_KINDS` or `EDGE_KINDS` and bump `ONTOLOGY_VERSION`.
 2. Add the test that proves a reader uses it. An unused kind is dead vocabulary.
 3. Update this page and the summary in `README.md`.
-4. If two projects could own the concept, fix `../docs/boundaries.md` first, with a date.
+4. If two Phrourios projects could own the concept, reconcile the shared boundaries document
+   first, with a date.
