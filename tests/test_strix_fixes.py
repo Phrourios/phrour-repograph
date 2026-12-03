@@ -145,6 +145,7 @@ def test_crafted_origin_falls_back_and_leaks_nothing(tmp_path: Path) -> None:
             assert name == "host.example/org/repo", "query strings and @-tail userinfo must be dropped whole"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="NTFS refuses an escape byte in a file name")
 @needs_git
 def test_fallback_directory_name_is_printable(tmp_path: Path) -> None:
     root = tmp_path / "weird\x1b[0m"
