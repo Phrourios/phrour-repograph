@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Cross-module call resolution. Named imports (`from m import fn` + `fn(x)`, `import m` +
+  `m.fn(x)` with a unique definition) and package re-export chains up to three hops now
+  produce symbol-level `calls` and `tests` edges at 0.95 minus 0.05 per hop, recipes
+  `PY-IMP-1`, `PY-ATT-1` and `TS-SYM-1`. Star imports and unresolvable names keep the old
+  module-granularity edges.
+- `select-tests --min-confidence`: at 0.9 selection follows only statically-bound edges, so a
+  changed unreferenced function no longer drags in tests that import a sibling symbol.
+
+### Changed
+
+- `graph.walk` reports the highest-confidence edge per reached node instead of the
+  first-encountered one, so provenance shown for an impact path is the strongest link.
+
 ### Fixed
 
 - Two distinct files that canonicalise to one key (a POSIX `a\\b.py` name next to `a/b.py`, or a

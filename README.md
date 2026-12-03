@@ -97,9 +97,11 @@ that stay the same from run to run and from agent to agent?
 
 - YAML and Terraform are read with a line parser for the documented subset, not a full grammar.
   A manifest the parser does not recognize is recorded as a file only.
-- Call resolution is partial. Cross-module calls are not resolved; attribute access through an
-  import becomes an inferred `references` edge at confidence 0.6. Test selection therefore works
-  at module granularity: a test that imports a module selects every changed file and symbol in it.
+- Call resolution covers named imports only. `from utils import fn` plus `fn(x)`, and
+  `import utils` plus `utils.fn(x)` where `fn` is defined once in that module, resolve to the
+  symbol (0.95, minus 0.05 per re-export hop, max three). Star imports, `getattr`, function-local
+  imports and attribute chains stay module-granularity: a 0.8 `tests`/0.6 `references` edge, so
+  `--min-confidence 0.9` walks symbol-level links only.
 - `uncovered` is an import-level bound, not line coverage. A test that reaches a module through a
   fixture, a subprocess or `importlib` is not counted.
 - No runtime data. There is no execution, no taint tracking, no dynamic dispatch and no network
@@ -204,7 +206,8 @@ Every edge carries a provenance and a confidence. The tiers are fixed:
 | Tier | Confidence | Meaning | Examples |
 | --- | --- | --- | --- |
 | observed | 1.0 | the relationship is written literally in a source file | `import`, `defines`, a Markdown link, `FROM ubuntu:22.04`, `depends_on` in Compose |
-| heuristic | 0.7 - 0.9 | a parser heuristic or naming convention inferred it | a Terraform reference found by block scan (0.7), "a test file imports a module, so it tests it" (0.8) |
+| statically bound | 0.9 - 0.95 | the import binding is written literally; only the cross-module link is inferred | `from utils import fn` + `fn(x)` -> that symbol (0.95); one re-export hop through `__init__` (0.90) |
+| heuristic | 0.7 - 0.9 | a parser heuristic or naming convention inferred it | "a test file imports a module, so it tests it" (0.8), a call to an imported name that did not resolve (0.8) |
 | weak | 0.4 - 0.6 | a text mention or a guess-shaped link; review before trusting | a bare file path named in prose (0.5), `COPY --from` of a non-stage name (0.6) |
 
 `--min-confidence` (CLI and MCP) drops edges below the threshold before walking, so a review

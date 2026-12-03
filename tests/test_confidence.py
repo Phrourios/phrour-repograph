@@ -63,7 +63,10 @@ def test_every_edge_carries_provenance_and_confidence(demo):
         assert 0.0 < edge["confidence"] <= 1.0
         if edge["provenance"] == "inferred":
             assert edge["confidence"] < 1.0
-            assert json.loads(edge["attrs"]).get("heuristic"), f"unlabelled heuristic: {edge['kind']}"
+            attrs = json.loads(edge["attrs"])
+            assert attrs.get("heuristic") or attrs.get("recipe"), (
+                f"unlabelled inference: {edge['kind']} {edge['src']} -> {edge['dst']}"
+            )
         else:
             assert edge["confidence"] == 1.0
 
@@ -73,9 +76,14 @@ def test_heuristic_sources_are_labelled(demo):
     edges = _edges(graph)
     tests_edges = [e for e in edges if e["kind"] == "tests"]
     assert tests_edges
-    for edge in tests_edges:
+    module_level = [e for e in tests_edges if json.loads(e["attrs"]).get("heuristic")]
+    symbol_level = [e for e in tests_edges if json.loads(e["attrs"]).get("recipe") == "TS-SYM-1"]
+    assert module_level and symbol_level, "both granularities of tests edge must exist"
+    for edge in module_level:
         assert edge["confidence"] == 0.8
         assert json.loads(edge["attrs"])["heuristic"] == "test-file-imports-module"
+    for edge in symbol_level:
+        assert edge["confidence"] >= 0.9
     tf_refs = [
         e
         for e in edges
@@ -93,9 +101,11 @@ def test_min_confidence_drops_edges_on_walk(demo):
     graph, _ = demo
     test_key = "symbol:demo:tests/test_auth.py#test_gate"
     loose = graph.walk(test_key, depth=1)
-    assert [item["edge"]["confidence"] for item in loose] == [0.8]
+    # Two neighbours, each reached by its strongest edge: the symbol-level tests edge (0.95)
+    # and the module-level tests edge (0.8) beating the 0.6 attribute reference to the module.
+    assert sorted(item["edge"]["confidence"] for item in loose) == [0.8, 0.95]
     tight = graph.walk(test_key, depth=1, min_confidence=0.95)
-    assert tight == []
+    assert [item["edge"]["attrs"]["recipe"] for item in tight] == ["TS-SYM-1"]
     module_key = "module:demo:tests.test_auth"
     assert len(graph.walk(module_key, depth=2, min_confidence=0.95)) <= len(
         graph.walk(module_key, depth=2)

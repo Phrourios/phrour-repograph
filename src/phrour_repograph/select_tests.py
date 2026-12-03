@@ -11,15 +11,21 @@ from __future__ import annotations
 from .graph import Graph
 
 
-def _walk_from(graph: Graph, test_key: str, targets: set[str], max_depth: int) -> tuple[str, list[str]] | None:
-    """Return (changed_key, chain) for the nearest target reached from one test, or None."""
+def _walk_from(
+    graph: Graph, test_key: str, targets: set[str], max_depth: int, min_confidence: float = 0.0
+) -> tuple[str, list[str]] | None:
+    """Return (changed_key, chain) for the nearest target reached from one test, or None.
+
+    Edges below `min_confidence` are not followed: at 0.9 a test selects only on its
+    symbol-level bindings, and module-granularity paths (0.8) drop out.
+    """
     seen = {test_key}
     queue: list[tuple[str, list[str]]] = [(test_key, [test_key])]
     while queue:
         key, chain = queue.pop(0)
         if len(chain) - 1 >= max_depth:
             continue
-        for item in graph.neighbors(key, "out"):
+        for item in graph.neighbors(key, "out", min_confidence=min_confidence):
             node = item["node"]
             if node is None or node["key"] in seen:
                 continue
@@ -31,14 +37,19 @@ def _walk_from(graph: Graph, test_key: str, targets: set[str], max_depth: int) -
     return None
 
 
-def select(graph: Graph, changed_keys: list[str], max_depth: int = 3) -> list[dict]:
-    """Return the tests that reach any changed key through outgoing edges.
+def select(
+    graph: Graph, changed_keys: list[str], max_depth: int = 3, min_confidence: float = 0.0
+) -> list[dict]:
+    """Return the tests that reach any changed key through outgoing edges of at least
+    `min_confidence`.
 
     Result items hold the test key and name, the test file path, the changed key it reaches,
     the distance and the full key chain. Sorted by test key.
     """
     if max_depth < 1:
         raise ValueError("max_depth must be at least 1")
+    if not 0.0 <= min_confidence <= 1.0:
+        raise ValueError("min_confidence must be between 0 and 1")
     targets = set(changed_keys)
     if not targets:
         return []
@@ -56,7 +67,7 @@ def select(graph: Graph, changed_keys: list[str], max_depth: int = 3) -> list[di
                 targets.add(target["key"])
     selected: list[dict] = []
     for test in graph.query(kind="test", limit=100000):
-        hit = _walk_from(graph, test["key"], targets, max_depth)
+        hit = _walk_from(graph, test["key"], targets, max_depth, min_confidence)
         if hit is None:
             continue
         changed_key, chain = hit
