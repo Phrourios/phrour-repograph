@@ -25,10 +25,16 @@ from typing import Iterable
 from . import __version__
 from .model import ONTOLOGY_VERSION, Edge, Node
 
-# PRAGMA user_version is mapped 1:1 to the ontology version: "0.1" -> 1, "0.2" -> 2.
+# PRAGMA user_version tracks the ontology: "0.1" -> 1, "0.2" -> 2, and a storage
+# revision inside one ontology minor gets its own number.
 # 2: ontology 0.2 (endpoint, middleware, handles, sits_before, routes_to) plus repository
-# identity by origin slug. Stores from 0.1.x are refused with the rebuild hint.
-CURRENT_SCHEMA_VERSION = 2
+#    identity by origin slug.
+# 3: edges are keyed by their creating file (PRIMARY KEY src,dst,kind,path): two
+#    manifests declaring the same service keep separate edge rows, so re-indexing
+#    or removing one file cannot delete the other's edge. path is NOT NULL ('' for
+#    repo-wide inferences). Stores from schema 2 or older are refused with the
+#    rebuild hint: `repograph index` rebuilds the store.
+CURRENT_SCHEMA_VERSION = 3
 
 _REBUILD_HINT = "this index is disposable; delete the file and run: phrour-repograph index ."
 
@@ -61,10 +67,10 @@ CREATE TABLE IF NOT EXISTS edges (
     kind TEXT NOT NULL,
     provenance TEXT NOT NULL,
     confidence REAL NOT NULL,
-    path TEXT,
+    path TEXT NOT NULL DEFAULT '',
     line INTEGER,
     attrs TEXT NOT NULL DEFAULT '{}',
-    PRIMARY KEY (src, dst, kind)
+    PRIMARY KEY (src, dst, kind, path)
 ) STRICT;
 CREATE TABLE IF NOT EXISTS files (
     repo TEXT NOT NULL,
@@ -294,16 +300,41 @@ class Graph:
         row = self.conn.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
         return row["value"] if row else None
 
+    def repo_roots(self, repo: str) -> list[str]:
+        """Working-tree paths this repository key has been indexed from, in first-seen order."""
+        raw = self.meta_value(f"repo_roots:{repo}")
+        if not raw:
+            return []
+        try:
+            value = json.loads(raw)
+        except json.JSONDecodeError:
+            return []
+        return [str(item) for item in value] if isinstance(value, list) else []
+
+    def add_repo_root(self, repo: str, root: str) -> None:
+        roots = self.repo_roots(repo)
+        if root not in roots:
+            roots.append(root)
+            self.conn.execute(
+                "INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)",
+                (f"repo_roots:{repo}", json.dumps(roots)),
+            )
+
     def close(self) -> None:
         self.conn.close()
 
     # -- writes -----------------------------------------------------------------
 
     def upsert_node(self, node: Node) -> None:
+        # A node that names the file defining it (has a path) beats a shared stub that
+        # only references the key, whatever order the files index in. Without this a
+        # manifest stub (source "referenced") could overwrite the compose or Kubernetes
+        # service node that carries the real attrs.
         self.conn.execute(
             "INSERT INTO nodes(key, kind, name, repo, path, line, attrs) VALUES(?,?,?,?,?,?,?) "
             "ON CONFLICT(key) DO UPDATE SET kind=excluded.kind, name=excluded.name, "
-            "repo=excluded.repo, path=excluded.path, line=excluded.line, attrs=excluded.attrs",
+            "repo=excluded.repo, path=excluded.path, line=excluded.line, attrs=excluded.attrs "
+            "WHERE nodes.path IS NULL OR excluded.path IS NOT NULL",
             (
                 node.key,
                 node.kind,
@@ -318,16 +349,16 @@ class Graph:
     def upsert_edge(self, edge: Edge) -> None:
         self.conn.execute(
             "INSERT INTO edges(src, dst, kind, provenance, confidence, path, line, attrs) "
-            "VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(src, dst, kind) DO UPDATE SET "
+            "VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(src, dst, kind, path) DO UPDATE SET "
             "provenance=excluded.provenance, confidence=excluded.confidence, "
-            "path=excluded.path, line=excluded.line, attrs=excluded.attrs",
+            "line=excluded.line, attrs=excluded.attrs",
             (
                 edge.src,
                 edge.dst,
                 edge.kind,
                 edge.provenance,
                 edge.confidence,
-                edge.path,
+                edge.path or "",
                 edge.line,
                 json.dumps(edge.attrs, sort_keys=True),
             ),
@@ -351,15 +382,18 @@ class Graph:
         edges of every other repository that uses the same relative path.
         """
         with self.conn:
-            own = [row[0] for row in self.conn.execute(
-                "SELECT key FROM nodes WHERE repo=? AND path=?", (repo, path)
-            )]
+            own = self._contributed_keys(repo, path)
             if own:
                 placeholders = ",".join("?" for _ in own)
+                # Delete only the edges this file created. A service key can be
+                # declared by two manifests (compose plus its override), and both
+                # write through the same node: deleting every edge the key owns
+                # would silently erase the other manifest's `exposes` ports.
                 self.conn.execute(
-                    f"DELETE FROM edges WHERE src IN ({placeholders})", own
+                    f"DELETE FROM edges WHERE src IN ({placeholders}) AND path = ?",
+                    (*own, path),
                 )
-            self.conn.execute("DELETE FROM nodes WHERE repo=? AND path=?", (repo, path))
+            self._delete_own_nodes(repo, path)
             for node in nodes:
                 self.upsert_node(node)
             for edge in edges:
@@ -373,14 +407,62 @@ class Graph:
 
     def remove_file(self, repo: str, path: str) -> None:
         with self.conn:
-            own = [row[0] for row in self.conn.execute(
-                "SELECT key FROM nodes WHERE repo=? AND path=?", (repo, path)
-            )]
+            own = self._contributed_keys(repo, path)
             if own:
                 placeholders = ",".join("?" for _ in own)
-                self.conn.execute(f"DELETE FROM edges WHERE src IN ({placeholders})", own)
+                self.conn.execute(
+                    f"DELETE FROM edges WHERE src IN ({placeholders}) AND path = ?",
+                    (*own, path),
+                )
             self.conn.execute("DELETE FROM files WHERE repo=? AND path=?", (repo, path))
-            self.conn.execute("DELETE FROM nodes WHERE repo=? AND path=?", (repo, path))
+            self._delete_own_nodes(repo, path)
+
+    def _contributed_keys(self, repo: str, path: str) -> list[str]:
+        """Keys this file's reindex owns the cleanup of: nodes it carries the path of,
+        plus anything it declares - a shared manifest node may have lost its path
+        column to another declaring file while both still contribute edges."""
+        rows = self.conn.execute(
+            "SELECT key FROM nodes WHERE repo=? AND path=?"
+            " UNION SELECT e.dst FROM edges e WHERE e.kind='defines' AND e.path=?"
+            "   AND e.dst IN (SELECT key FROM nodes WHERE repo=?)",
+            (repo, path, path, repo),
+        )
+        return [row[0] for row in rows]
+
+    def _delete_own_nodes(self, repo: str, path: str) -> None:
+        """Drop the nodes this file owned, unless another file still needs them.
+
+        A node records one owning path, but edges are per creating file: while any
+        *other* file declares the key - or merely targets it with `routes_to` or
+        `depends_on` - deleting the node would strand that file's live edge in the
+        next prune. Survivors re-point to a declaring file that still exists.
+        """
+        self.conn.execute(
+            "DELETE FROM nodes WHERE repo=? AND path=? AND NOT EXISTS ("
+            "  SELECT 1 FROM edges e WHERE e.dst = nodes.key"
+            "    AND e.path <> '' AND e.path IS NOT ?"
+            ")",
+            (repo, path, path),
+        )
+        # Survivors must not cite the file that just went away: report the node from
+        # a file that still declares it, and fall back to a path-less stub - the same
+        # shape a fresh index gives a referenced-but-undefined service.
+        self.conn.execute(
+            "UPDATE nodes SET (path, line) = ("
+            "  SELECT e2.path, e2.line FROM edges e2"
+            "   WHERE e2.dst = nodes.key AND e2.kind = 'defines' AND e2.path <> ''"
+            "   ORDER BY e2.path LIMIT 1"
+            ") WHERE repo = ? AND path = ?"
+            "  AND EXISTS (SELECT 1 FROM edges e2 WHERE e2.dst = nodes.key"
+            "              AND e2.kind = 'defines' AND e2.path <> '')",
+            (repo, path),
+        )
+        self.conn.execute(
+            "UPDATE nodes SET path = '', line = NULL, "
+            "  attrs = json_set(attrs, '$.source', 'referenced') "
+            "WHERE repo = ? AND path = ?",
+            (repo, path),
+        )
 
     def _prune(self, path: str | None = None) -> None:
         if path is None:

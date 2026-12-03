@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import shlex
 from pathlib import Path
 
 from . import __version__
@@ -176,7 +177,10 @@ def build_record(
         "limitations": limitations,
         "reproduction": {
             "command": command
-            or f"phrour-repograph impact {repo} --since {since or 'HEAD'} --json --record impact.sef.json",
+            or (
+                f"phrour-repograph impact {shlex.quote(repo)} --since {shlex.quote(since or 'HEAD')} "
+                "--json --record impact.sef.json"
+            ),
             "inputs": list(impact.changed_files),
         },
         "details": {
