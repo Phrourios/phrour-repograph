@@ -422,6 +422,7 @@ def test_full_repository_summary(tmp_path):
 # -- path canonicalisation collisions (Strix finding 2026-12-03) ----------------
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="NTFS and APFS refuse these filenames; the attack is POSIX-only")
 def test_backslash_collision_is_refused(tmp_path):
     graph, summary, root = build(
         tmp_path,
@@ -438,6 +439,7 @@ def test_backslash_collision_is_refused(tmp_path):
     assert again.failed == 1 and any("collision" in e for e in again.errors)
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="APFS is normalisation-insensitive; twins cannot coexist there")
 def test_nfc_nfd_twin_collision_is_refused(tmp_path):
     graph, summary, _root = build(
         tmp_path,
