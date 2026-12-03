@@ -2,11 +2,12 @@
 
 Dates are targets, not promises. Every item names the check that proves it done.
 
-## Now: 0.1.0 release week
+## Now: 0.1.x shipped
 
-Built 2026-12-03; 115 tests, CI on ubuntu and windows for Python 3.11-3.14, bench and zizmor
-green. Published 2026-12-03: `v0.1.0` on PyPI with PEP 740 attestations. Remaining: the MCP
-registry listing.
+Published 2026-12-03: `v0.1.0` on PyPI with PEP 740 attestations; `v0.1.1` the same day with
+reviewer-driven fixes: README correctness, `impact --no-index`, public-text cleanup, PyPI
+keywords and classifiers. 121 tests, CI on ubuntu and windows for Python 3.11-3.14, bench and
+zizmor green. Remaining: the MCP registry listing.
 
 Everything below landed in 0.1.0:
 
@@ -38,8 +39,13 @@ Check: `python3 -m pytest -q` passes offline.
    only if it stays under the cost budget in VISION.
 5. **Indexer test bar.** Every indexer keeps a fixture test that proves the nodes and edges it
    emits, including the negative case where `matches` must return false.
-6. **Record hardening.** A validator run against `../security-evidence-schema` in the test
-   suite, so a broken record fails CI and not a reader.
+6. **Record hardening.** A validator run against the Security Evidence Format 1.0 schema in the
+   test suite, so a broken record fails CI and not a reader.
+7. **Read-only UI.** A local, deterministic viewer over one database: blast-radius desk, lens
+   matrix, path workbench. First as `serve-ui` on the Python standard library only (bind
+   `127.0.0.1`, no new runtime dependency), later as a pure-browser viewer once the schema
+   settles. The product name needs a trademark check before any public use. Concept reviewed
+   2026-12-03; planned for 0.3.0, plan first.
 
 ## Open decisions
 
