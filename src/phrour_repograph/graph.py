@@ -528,7 +528,10 @@ class Graph:
             key, level = frontier.pop(0)
             if level >= depth:
                 continue
-            for item in self.neighbors(key, "out", kinds, min_confidence=min_confidence):
+            # Strongest edge first: when two edges reach one node, the entry carries the
+            # highest-confidence justification, not whichever kind sorts first.
+            neighbors = self.neighbors(key, "out", kinds, min_confidence=min_confidence)
+            for item in sorted(neighbors, key=lambda it: -it["edge"]["confidence"]):
                 target = item["node"]
                 if target is None or target["key"] in seen:
                     continue

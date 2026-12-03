@@ -135,6 +135,85 @@ def canonical_path(path: str) -> str:
     return unicodedata.normalize("NFC", path.replace("\\", "/"))
 
 
+def _resolve_import_bindings(graph: Graph, repo: str) -> None:
+    """Turn literal import bindings into symbol-level `calls` and `tests` edges.
+
+    The Python indexer records what each import binds (`attrs.symbol`) and which names are
+    called (`attrs.call`). Once every file is indexed, the full symbol table is known, so
+    this pass materialises the precise edges: module -> symbol at 0.95 (the binding is
+    written literally; only the cross-module link is inferred). A name that is not defined
+    in the bound module is followed through at most three re-export hops (package facades),
+    losing 0.05 per hop and stopping below 0.8. A module defines a name once, so a symbol
+    target is never ambiguous; a name found nowhere gets no symbol edge at all, and the
+    conservative module-level edge stays.
+
+    Materialised edges are derived data: every run deletes the repo's materialised edges
+    and recomputes them, so a change to an unchanged importer still re-resolves.
+    """
+    conn = graph.conn
+    with conn:
+        conn.execute(
+            "DELETE FROM edges WHERE dst IN (SELECT key FROM nodes WHERE repo=?) "
+            "AND json_extract(attrs, '$.recipe') IN ('PY-IMP-1', 'PY-ATT-1', 'TS-SYM-1')",
+            (repo,),
+        )
+        symbols: dict[tuple[str, str], str] = {}
+        for key, name, module in conn.execute(
+            "SELECT n.key, n.name, e.src FROM nodes n JOIN edges e ON e.dst = n.key AND e.kind = 'defines' "
+            "WHERE n.repo = ? AND n.kind IN ('function', 'class', 'test')",
+            (repo,),
+        ):
+            if name and "." not in name:  # top-level definitions only
+                symbols[(module, name)] = key
+        test_keys = {row[0] for row in conn.execute("SELECT key FROM nodes WHERE repo = ? AND kind = 'test'", (repo,))}
+        chains: dict[tuple[str, str], str] = {}
+        candidates: list[tuple[str, str, dict, str | None, int | None]] = []
+        rows = conn.execute(
+            "SELECT src, dst, path, line, attrs FROM edges "
+            "WHERE kind = 'references' AND dst IN (SELECT key FROM nodes WHERE repo = ?) "
+            "AND (json_extract(attrs, '$.symbol') IS NOT NULL OR json_extract(attrs, '$.attribute') IS NOT NULL)",
+            (repo,),
+        )
+        for src, dst, path, line, raw in rows:
+            attrs = json.loads(raw)
+            name = attrs.get("symbol") or attrs.get("attribute")
+            if not name:
+                continue
+            if attrs.get("symbol"):
+                chains[(src, name)] = dst
+            if attrs.get("call"):
+                candidates.append((src, dst, attrs, path, line))
+        for src, base, attrs, path, line in candidates:
+            name = attrs.get("symbol") or attrs.get("attribute")
+            module, hops, seen = base, 0, set()
+            while (module, name) not in symbols and hops < 3:
+                step = chains.get((module, name))
+                if step is None or step in seen:
+                    break
+                seen.add(step)
+                module, hops = step, hops + 1
+            target = symbols.get((module, name))
+            if target is None:
+                continue
+            confidence = round(0.95 - 0.05 * hops, 2)
+            if confidence < 0.8:
+                continue
+            is_test = src in test_keys
+            recipe = "TS-SYM-1" if is_test else ("PY-IMP-1" if attrs.get("symbol") else "PY-ATT-1")
+            graph.upsert_edge(
+                Edge(
+                    src=src,
+                    dst=target,
+                    kind="tests" if is_test else "calls",
+                    provenance="inferred",
+                    confidence=confidence,
+                    path=path,
+                    line=line,
+                    attrs={"recipe": recipe, "via": base, "name": name, "hops": hops},
+                )
+            )
+
+
 def index_repository(
     graph: Graph, root: Path, *, now: str | None = None, force: bool = False, repo: str | None = None
 ) -> Summary:
@@ -238,7 +317,9 @@ def index_repository(
     for relative in sorted(set(previous) - seen):
         graph.remove_file(repo, relative)
 
-    # Orphan edges can exist while files are indexed in order; resolve them once at the end.
+    # Import bindings resolve only once the whole symbol table is in, and orphan edges can
+    # exist while files are indexed in order; both resolve once at the end.
+    _resolve_import_bindings(graph, repo)
     graph.prune()
     return summary
 
