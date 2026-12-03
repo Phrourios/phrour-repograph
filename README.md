@@ -159,6 +159,19 @@ provenance of `observed` or `inferred` plus a confidence: `contains`, `defines`,
 `calls`, `references`, `tests`, `exposes`, `depends_on`, `detects`, `documents`, `affects`,
 `owns`. The full list with one line each is in `docs/ontology.md`.
 
+## Edge confidence tiers
+
+Every edge carries a provenance and a confidence. The tiers are fixed:
+
+| Tier | Confidence | Meaning | Examples |
+| --- | --- | --- | --- |
+| observed | 1.0 | the relationship is written literally in a source file | `import`, `defines`, a Markdown link, `FROM ubuntu:22.04`, `depends_on` in Compose |
+| heuristic | 0.7 - 0.9 | a parser heuristic or naming convention inferred it | a Terraform reference found by block scan (0.7), "a test file imports a module, so it tests it" (0.8) |
+| weak | 0.4 - 0.6 | a text mention or a guess-shaped link; review before trusting | a bare file path named in prose (0.5), `COPY --from` of a non-stage name (0.6) |
+
+`--min-confidence` (CLI and MCP) drops edges below the threshold before walking, so a review
+prompt built only from observed links is one flag away.
+
 ## Boundary with ExploitGraph
 
 PhrourRepograph owns the code and infrastructure graph, change impact and test selection. ExploitGraph

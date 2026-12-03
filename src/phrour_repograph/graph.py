@@ -410,15 +410,27 @@ class Graph:
         ).fetchall()
         return [_node_row(row) for row in rows]
 
-    def neighbors(self, key: str, direction: str = "out", kinds: list[str] | None = None) -> list[dict]:
+    def neighbors(
+        self,
+        key: str,
+        direction: str = "out",
+        kinds: list[str] | None = None,
+        min_confidence: float = 0.0,
+    ) -> list[dict]:
         if direction not in {"out", "in", "both"}:
             raise ValueError("direction must be out, in or both")
+        if not 0.0 <= min_confidence <= 1.0:
+            raise ValueError("min_confidence must be between 0 and 1")
         results: list[dict] = []
-        edge_filter = ""
+        conditions: list[str] = []
         values: list[object] = []
         if kinds:
-            edge_filter = f" AND kind IN ({','.join('?' for _ in kinds)})"
-            values = list(kinds)
+            conditions.append(f"kind IN ({','.join('?' for _ in kinds)})")
+            values.extend(kinds)
+        if min_confidence > 0.0:
+            conditions.append("confidence >= ?")
+            values.append(min_confidence)
+        edge_filter = "".join(f" AND {condition}" for condition in conditions)
         if direction in {"out", "both"}:
             rows = self.conn.execute(
                 f"SELECT * FROM edges WHERE src=?{edge_filter} ORDER BY kind, dst", (key, *values)
@@ -435,7 +447,13 @@ class Graph:
                 results.append({"edge": _edge_row(row), "node": node, "direction": "in"})
         return results
 
-    def walk(self, start: str, depth: int = 2, kinds: list[str] | None = None) -> list[dict]:
+    def walk(
+        self,
+        start: str,
+        depth: int = 2,
+        kinds: list[str] | None = None,
+        min_confidence: float = 0.0,
+    ) -> list[dict]:
         """Breadth-first reachability. Returns one entry per reached node, nearest first."""
         seen = {start}
         frontier = [(start, 0)]
@@ -444,7 +462,7 @@ class Graph:
             key, level = frontier.pop(0)
             if level >= depth:
                 continue
-            for item in self.neighbors(key, "out", kinds):
+            for item in self.neighbors(key, "out", kinds, min_confidence=min_confidence):
                 target = item["node"]
                 if target is None or target["key"] in seen:
                     continue
@@ -460,7 +478,14 @@ class Graph:
                 frontier.append((target["key"], level + 1))
         return sorted(results, key=lambda item: (item["depth"], item["node"]["kind"], item["node"]["key"]))
 
-    def paths(self, src: str, dst: str, max_depth: int = 4, limit: int = 20) -> list[list[str]]:
+    def paths(
+        self,
+        src: str,
+        dst: str,
+        max_depth: int = 4,
+        limit: int = 20,
+        min_confidence: float = 0.0,
+    ) -> list[list[str]]:
         results: list[list[str]] = []
 
         def visit(current: str, trail: list[str]) -> None:
@@ -469,7 +494,7 @@ class Graph:
             if current == dst:
                 results.append(list(trail))
                 return
-            for item in self.neighbors(current, "out"):
+            for item in self.neighbors(current, "out", min_confidence=min_confidence):
                 target = item["node"]
                 if target is None or target["key"] in trail:
                     continue

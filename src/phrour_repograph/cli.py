@@ -40,6 +40,16 @@ def _split_paths(text: str | None) -> list[str]:
     return [item.strip() for item in text.split(",") if item.strip()]
 
 
+def _confidence(text: str) -> float:
+    try:
+        value = float(text)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"not a number: {text}") from exc
+    if not 0.0 <= value <= 1.0:
+        raise argparse.ArgumentTypeError("confidence must be between 0 and 1")
+    return value
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="phrour-repograph",
@@ -96,6 +106,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_trace = sub.add_parser("trace", help="walk out from one node")
     p_trace.add_argument("key")
     p_trace.add_argument("--depth", type=int, default=2)
+    p_trace.add_argument("--min-confidence", type=_confidence, default=0.0, help="skip edges below this confidence")
     p_trace.add_argument("--json", action="store_true")
 
     p_paths = sub.add_parser("paths", help="find paths between two nodes")
@@ -103,6 +114,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_paths.add_argument("dst")
     p_paths.add_argument("--max-depth", type=int, default=4)
     p_paths.add_argument("--limit", type=int, default=20)
+    p_paths.add_argument("--min-confidence", type=_confidence, default=0.0, help="skip edges below this confidence")
     p_paths.add_argument("--json", action="store_true")
 
     p_impact = sub.add_parser("impact", help="analyse a change set")
@@ -111,6 +123,7 @@ def build_parser() -> argparse.ArgumentParser:
     source.add_argument("--since", help="git ref to diff against, for example HEAD~1")
     source.add_argument("--files", help="comma separated repo-relative paths")
     p_impact.add_argument("--depth", type=int, default=2)
+    p_impact.add_argument("--min-confidence", type=_confidence, default=0.0, help="skip edges below this confidence")
     p_impact.add_argument("--json", action="store_true")
     p_impact.add_argument("--record", help="write a SEF record to this path")
 
@@ -299,7 +312,7 @@ def _cmd_trace(args) -> int:
             print(f"phrour-repograph: unknown node key {args.key}", file=sys.stderr)
             print(f"next: phrour-repograph --db {args.db} query --name {args.key}", file=sys.stderr)
             return 2
-        reached = graph.walk(args.key, depth=args.depth)
+        reached = graph.walk(args.key, depth=args.depth, min_confidence=args.min_confidence)
     finally:
         graph.close()
     if args.json:
@@ -319,7 +332,13 @@ def _cmd_paths(args) -> int:
                 print(f"phrour-repograph: unknown node key {key}", file=sys.stderr)
                 print(f"next: phrour-repograph --db {args.db} query --name {key}", file=sys.stderr)
                 return 2
-        found = graph.paths(args.src, args.dst, max_depth=args.max_depth, limit=args.limit)
+        found = graph.paths(
+            args.src,
+            args.dst,
+            max_depth=args.max_depth,
+            limit=args.limit,
+            min_confidence=args.min_confidence,
+        )
     finally:
         graph.close()
     if args.json:
@@ -355,7 +374,7 @@ def _cmd_impact(args) -> int:
     graph = Graph(args.db)
     try:
         index_repository(graph, root)
-        impact = analyze(graph, root.name, files, depth=args.depth)
+        impact = analyze(graph, root.name, files, depth=args.depth, min_confidence=args.min_confidence)
         record = None
         if args.record:
             command = f"phrour-repograph impact {root} --files {','.join(files)} --json"

@@ -33,11 +33,13 @@ class Impact:
     tests: list[dict] = field(default_factory=list)
     unknowns: list[str] = field(default_factory=list)
     depth: int = 2
+    min_confidence: float = 0.0
 
     def as_dict(self) -> dict:
         return {
             "repo": self.repo,
             "depth": self.depth,
+            "min_confidence": self.min_confidence,
             "changed_files": list(self.changed_files),
             "changed_nodes": list(self.changed_nodes),
             "affected": list(self.affected),
@@ -89,7 +91,7 @@ def _node_summary(node: dict) -> dict:
     }
 
 
-def _walk_both(graph: Graph, start: str, depth: int) -> list[dict]:
+def _walk_both(graph: Graph, start: str, depth: int, min_confidence: float = 0.0) -> list[dict]:
     """Breadth-first reachability in both directions, nearest first, with the full key path.
 
     Outgoing edges are always followed. Incoming edges are followed except for the definition
@@ -103,7 +105,7 @@ def _walk_both(graph: Graph, start: str, depth: int) -> list[dict]:
         level = len(trail) - 1
         if level >= depth:
             continue
-        for item in graph.neighbors(key, "both"):
+        for item in graph.neighbors(key, "both", min_confidence=min_confidence):
             edge = item["edge"]
             direction = item["direction"]
             if direction == "in" and edge["kind"] in DEFINITION_EDGES:
@@ -133,15 +135,19 @@ def analyze(
     depth: int = 2,
     *,
     with_tests: bool = True,
+    min_confidence: float = 0.0,
 ) -> Impact:
     """Analyse one change set against an indexed repo.
 
     `files` are repo-relative paths. The result lists the nodes in those files, every node
     reachable within `depth`, the tests that reach a changed node, and what could not be seen.
+    Edges below `min_confidence` are not followed.
     """
     if depth < 1:
         raise ValueError("depth must be at least 1")
-    impact = Impact(repo=repo, depth=depth)
+    if not 0.0 <= min_confidence <= 1.0:
+        raise ValueError("min_confidence must be between 0 and 1")
+    impact = Impact(repo=repo, depth=depth, min_confidence=min_confidence)
     impact.changed_files = sorted({_normalise(path) for path in files if _normalise(path)})
 
     changed_nodes: list[dict] = []
@@ -162,7 +168,7 @@ def analyze(
     affected: list[dict] = []
     inferred_edges: set[tuple[str, str, str]] = set()
     for start in visible_changed_keys(impact):
-        for hit in _walk_both(graph, start, depth):
+        for hit in _walk_both(graph, start, depth, min_confidence):
             node = hit["node"]
             if node["key"] in seen_affected:
                 continue

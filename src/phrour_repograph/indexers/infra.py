@@ -481,7 +481,7 @@ def _index_dockerfile(text: str, context: Context, relative: str) -> tuple[list[
                     confidence=0.6,
                     path=relative,
                     line=lineno,
-                    attrs={"reason": "build input"},
+                    attrs={"reason": "build input", "heuristic": "copy-from-build-input"},
                 )
             )
         elif instruction == "USER":
