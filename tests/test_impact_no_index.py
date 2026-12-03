@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 import threading
 from pathlib import Path
@@ -34,24 +35,81 @@ def node_count(db: str) -> int:
         graph.close()
 
 
-def test_impact_no_index_writes_nothing(repo: Path, tmp_path: Path, capsys):
+def db_bytes(db: str) -> bytes:
+    return Path(db).read_bytes()
+
+
+def test_impact_is_read_only_by_default(repo: Path, tmp_path: Path, capsys):
+    """Acceptance: impact twice leaves the database bytes untouched."""
     db = str(tmp_path / "graph.db")
-    assert main(["--db", db, "init"]) == 0
+    main(["--db", db, "index", str(repo)])
+    capsys.readouterr()
+    before = db_bytes(db)
+    for _ in range(2):
+        rc = main(["--db", db, "impact", str(repo), "--files", "src/app.py", "--json"])
+        assert rc in (0, 1)
+        data = json.loads(capsys.readouterr().out)
+        assert data["stale_index"] is False
+    assert db_bytes(db) == before, "read-only analysis must not touch the database"
 
-    rc = main(["--db", db, "impact", str(repo), "--files", "src/app.py", "--no-index"])
 
+def test_refresh_updates_the_database(repo: Path, tmp_path: Path, capsys):
+    db = str(tmp_path / "graph.db")
+    main(["--db", db, "index", str(repo)])
+    capsys.readouterr()
+    before = db_bytes(db)
+    (repo / "src" / "app.py").write_text("def run():\n    return 2\n\n\ndef extra():\n    return 3\n")
+    rc = main(["--db", db, "impact", str(repo), "--files", "src/app.py", "--refresh", "--json"])
+    capsys.readouterr()
     assert rc in (0, 1)
-    err = capsys.readouterr().err
-    assert "not in the database" in err
-    assert node_count(db) == 0, "--no-index must not add nodes"
+    assert db_bytes(db) != before, "--refresh must re-index"
+    rc = main(["--db", db, "impact", str(repo), "--files", "src/app.py", "--json"])
+    capsys.readouterr()
+    assert rc in (0, 1)
 
 
-def test_impact_default_still_indexes(repo: Path, tmp_path: Path):
+def test_stale_index_flag_and_warning(repo: Path, tmp_path: Path, capsys):
     db = str(tmp_path / "graph.db")
-    assert main(["--db", db, "init"]) == 0
+    main(["--db", db, "index", str(repo)])
+    capsys.readouterr()
+    (repo / "src" / "db.py").write_text("import app\n\nDB = 'postgres'\n\nPOOL = 4\n")
+    rc = main(["--db", db, "impact", str(repo), "--files", "src/app.py", "--json"])
+    captured = capsys.readouterr()
+    assert rc in (0, 1)
+    data = json.loads(captured.out)
+    assert data["stale_index"] is True
+    assert "stale" in captured.err
+
+
+def test_missing_database_exits_four_with_the_fix(repo: Path, tmp_path: Path, capsys):
+    db = str(tmp_path / "never.db")
     rc = main(["--db", db, "impact", str(repo), "--files", "src/app.py"])
+    assert rc == 4
+    err = capsys.readouterr().err
+    assert "no database" in err and "index" in err
+    rc = main(["--db", db, "select-tests", str(repo), "--files", "src/app.py"])
+    assert rc == 4
+
+
+def test_unindexed_repository_is_named(repo: Path, tmp_path: Path, capsys):
+    db = str(tmp_path / "graph.db")
+    main(["--db", db, "init"])
+    rc = main(["--db", db, "impact", str(repo), "--files", "src/app.py"])
+    assert rc == 4
+    assert "is not indexed" in capsys.readouterr().err
+
+
+def test_no_index_flag_still_works_but_warns(repo: Path, tmp_path: Path, capsys):
+    import warnings as _warnings
+
+    db = str(tmp_path / "graph.db")
+    main(["--db", db, "index", str(repo)])
+    capsys.readouterr()
+    with _warnings.catch_warnings(record=True) as caught:
+        _warnings.simplefilter("always")
+        rc = main(["--db", db, "impact", str(repo), "--files", "src/app.py", "--no-index"])
     assert rc in (0, 1)
-    assert node_count(db) > 0
+    assert any(issubclass(w.category, DeprecationWarning) for w in caught), "--no-index must warn"
 
 
 def test_concurrent_indexer_and_reader_no_lock_errors(repo: Path, tmp_path: Path):

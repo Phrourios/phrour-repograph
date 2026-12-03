@@ -136,7 +136,10 @@ def test_query_json_returns_a_module(db: str, repo: Path, capsys) -> None:
 
 
 def test_impact_files_json_reaches_the_api_module(db: str, repo: Path, capsys) -> None:
+    main(["--db", db, "index", str(repo)])
+    capsys.readouterr()
     code, data = run_json(capsys, ["--db", db, "impact", str(repo), "--files", "auth.py", "--json"])
+    assert data["stale_index"] is False
     assert code == 0
     affected = {item["key"] for item in data["impact"]["affected"]}
     assert f"module:{identity(repo)}:api" in affected
@@ -147,6 +150,8 @@ def test_impact_files_json_reaches_the_api_module(db: str, repo: Path, capsys) -
 def test_impact_since_uses_git_diff(db: str, repo: Path, capsys) -> None:
     write(repo, "auth.py", AUTH + "\n\ndef logout(token):\n    return token\n")
     commit(repo, "change auth")
+    main(["--db", db, "index", str(repo)])
+    capsys.readouterr()
     code, data = run_json(
         capsys, ["--db", db, "impact", str(repo), "--since", "HEAD~1", "--json"]
     )
@@ -184,6 +189,8 @@ def test_impact_exits_one_when_a_security_node_is_affected(db: str, repo: Path, 
 
 
 def test_impact_record_is_written_and_parses(db: str, repo: Path, tmp_path: Path, capsys) -> None:
+    main(["--db", db, "index", str(repo)])
+    capsys.readouterr()
     target = tmp_path / "records" / "impact.sef.json"
     code, data = run_json(
         capsys,
@@ -206,10 +213,13 @@ def test_select_tests_json(db: str, repo: Path, capsys) -> None:
         capsys, ["--db", db, "select-tests", str(repo), "--files", "auth.py", "--json"]
     )
     assert code == 0
-    assert [item["name"] for item in data] == ["test_login"]
+    assert [item["name"] for item in data["tests"]] == ["test_login"]
+    assert data["stale_index"] is False
 
 
 def test_select_tests_without_input_is_a_usage_error(db: str, repo: Path, capsys) -> None:
+    main(["--db", db, "index", str(repo)])
+    capsys.readouterr()
     code = main(["--db", db, "select-tests", str(repo)])
     assert code == 2
     assert "no changed keys" in capsys.readouterr().err
