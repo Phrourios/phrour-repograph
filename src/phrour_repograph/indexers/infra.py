@@ -272,12 +272,24 @@ def _port_number(value) -> tuple[int, str] | None:
     return number, protocol
 
 
-def _line_of(text: str, name: str) -> int | None:
-    pattern = re.compile(rf"^\s*{re.escape(name)}:\s*$")
+_MAPPING_KEY_RE = re.compile(r'^\s*(?:"([^"]+)"|([^":#\s]+))\s*:\s*$')
+
+
+def _first_lines(text: str) -> dict[str, int]:
+    """First line of every mapping key in one pass, quoted or plain.
+
+    Replacing a per-name rescan of the whole file: a manifest with many services
+    was quadratic, and a quoted key (`"db":`) never matched and always scanned to
+    end of file.
+    """
+    lines: dict[str, int] = {}
     for lineno, raw in enumerate(text.splitlines(), 1):
-        if pattern.match(raw):
-            return lineno
-    return None
+        match = _MAPPING_KEY_RE.match(raw)
+        if not match:
+            continue
+        key = match.group(1) if match.group(1) is not None else match.group(2)
+        lines.setdefault(key, lineno)
+    return lines
 
 
 # -- YAML subset ----------------------------------------------------------------
@@ -459,6 +471,34 @@ def _parse_sequence(tokens: list[_Token], position: int, indent: int, depth: int
             else:
                 value = None
             result.append(value)
+            continue
+        if _is_mapping(rest) and rest.rstrip().endswith(":"):
+            # `- key:` with nothing after the colon. The item's own mapping starts at
+            # its content column (first byte after the dash): keys at that column are
+            # the item's siblings, and only a block indented PAST it belongs to `key`.
+            # Common in Kubernetes: `- http:` owning a deeper `paths:` list, and
+            # `- name:` followed by its `port:` sibling.
+            key = _scalar(rest.rstrip()[:-1])
+            if key.endswith(":"):
+                result.append(_scalar(rest))
+                continue
+            after_dash = token.text[1:]
+            content = token.indent + 1 + (len(after_dash) - len(after_dash.lstrip()))
+            value = None
+            block_indent = None
+            if position < total and tokens[position].indent > content:
+                block_indent = tokens[position].indent
+                value, position = _parse_block(tokens, position, block_indent, depth + 1)
+            item = {key: value}
+            if (
+                position < total
+                and indent < tokens[position].indent
+                and not _is_item(tokens[position].text)
+                and (tokens[position].indent <= content or (block_indent is not None and tokens[position].indent < block_indent))
+            ):
+                siblings, position = _parse_mapping(tokens, position, tokens[position].indent, depth + 1)
+                item.update(siblings)
+            result.append(item)
             continue
         if _is_mapping(rest):
             deeper = position < total and tokens[position].indent > indent
@@ -669,12 +709,13 @@ def _index_compose(text: str, context: Context, relative: str) -> tuple[list[Nod
             attrs={**node.attrs, **extra},
         )
 
+    first_lines = _first_lines(text)
     for service_name, spec in services.items():
         if not isinstance(spec, dict):
             spec = {}
         name = str(service_name)
         service_key = f"service:{context.repo}:{name}"
-        line = _line_of(text, name)
+        line = first_lines.get(name)
         collector.node(
             Node(
                 kind="service",

@@ -69,6 +69,26 @@ CONFIDENCE_HEURISTIC = 0.7
 CONFIDENCE_WEAK = 0.5
 
 
+def printable(text: str) -> str:
+    """Render text so it cannot forge terminal output.
+
+    Names, paths and keys come from indexed files: a filename can carry `\x1b` or a
+    newline, and every CLI line that prints such a value verbatim lets the file
+    rewrite the analyst's own results. Backslash-escape every unsafe byte: the
+    output stays ASCII-printable and the escaping is injective, so two different
+    names never render the same. JSON emitters do not need this (the encoder
+    escapes for them); every raw text line must pass through.
+    """
+    out = []
+    for ch in text:
+        code = ord(ch)
+        if 0x20 <= code < 0x7F:
+            out.append(ch)
+        else:
+            out.append(ch.encode("unicode_escape").decode("ascii"))
+    return "".join(out)
+
+
 SECURITY_KINDS = {"rule", "control", "vulnerability", "identity", "service", "technique", "endpoint"}
 
 

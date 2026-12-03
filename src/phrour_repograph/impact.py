@@ -14,7 +14,8 @@ from .graph import Graph
 from .select_tests import select as select_tests
 
 # Kinds that matter to a security reviewer when a change reaches them.
-HIGHLIGHT_KINDS = {"rule", "control", "identity", "vulnerability", "service"}
+# A change that reaches an endpoint reaches the network: endpoints highlight.
+HIGHLIGHT_KINDS = {"rule", "control", "identity", "vulnerability", "service", "endpoint"}
 
 # Edges that point from a definition to the thing it defines. Walking them backwards adds noise
 # (a changed function would reach its own file), so the walk ignores them in the reverse

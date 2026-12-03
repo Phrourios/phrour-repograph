@@ -7,6 +7,7 @@ failure the caller asked for, 2 a usage error.
 from __future__ import annotations
 
 import argparse
+import shlex
 import json
 import sys
 import warnings
@@ -16,6 +17,7 @@ from . import __version__
 from .graph import Graph
 from .impact import HIGHLIGHT_KINDS, analyze, changed_files_from_git, is_security_highlight
 from .index import index_repository, index_workspace, iter_files, repo_identity, sha256_file
+from .model import printable
 from .recipes import detections, tests_for, uncovered
 from .report import build_record, write_record
 from .select_tests import select as select_tests
@@ -32,7 +34,7 @@ def _node_line(node: dict) -> str:
     where = node.get("path") or ""
     if node.get("line"):
         where = f"{where}:{node['line']}"
-    return f"{node['kind']:<12} {node['name']}  {where}".rstrip()
+    return f"{node['kind']:<12} {printable(str(node['name']))}  {printable(where)}".rstrip()
 
 
 def _split_paths(text: str | None) -> list[str]:
@@ -200,6 +202,8 @@ def _cmd_index(args) -> int:
             f"indexed {data['indexed']} of {data['files']} files in {data['repo']} "
             f"({data['unchanged']} unchanged, {data['nodes']} nodes, {data['edges']} edges)"
         )
+        if data.get("warning"):
+            print(f"warning: {data['warning']}", file=sys.stderr)
         if data["failed"]:
             print(
                 f"warning: {data['failed']} file(s) failed to parse; add --verbose for the list",
@@ -207,7 +211,7 @@ def _cmd_index(args) -> int:
             )
             if args.verbose:
                 for message in data["errors"]:
-                    print(f"  parse error: {message}", file=sys.stderr)
+                    print(f"  parse error: {printable(message)}", file=sys.stderr)
     print(f"next: phrour-repograph --db {args.db} stats")
     return 0
 
@@ -222,7 +226,7 @@ def _cmd_detections(args) -> int:
         _emit(data, True)
     else:
         if not data["known"]:
-            print(f"unknown technique: {data['technique']}")
+            print(f"unknown technique: {printable(str(data['technique']))}")
             print("next: phrour-repograph query --kind technique")
             return 1
         print(f"{len(data['rules'])} rule(s) detect {data['technique']}")
@@ -261,11 +265,11 @@ def _cmd_tests_for(args) -> int:
         _emit(data, True)
     else:
         if not data["known"]:
-            print(f"unknown key: {data['key']}")
+            print(f"unknown key: {printable(str(data['key']))}")
             return 1
-        print(f"{len(data['tests'])} test(s) reach {data['key']}")
+        print(f"{len(data['tests'])} test(s) reach {printable(str(data['key']))}")
         for test in data["tests"]:
-            print(f"  {test['name']}  {' -> '.join(test['via'])}")
+            print(f"  {printable(test['name'])}  {' -> '.join(printable(v) for v in test['via'])}")
     if not data["known"]:
         return 1
     return 0 if data["tests"] else 1
@@ -333,8 +337,8 @@ def _cmd_trace(args) -> int:
     graph = Graph(args.db)
     try:
         if graph.get(args.key) is None:
-            print(f"phrour-repograph: unknown node key {args.key}", file=sys.stderr)
-            print(f"next: phrour-repograph --db {args.db} query --name {args.key}", file=sys.stderr)
+            print(f"phrour-repograph: unknown node key {printable(args.key)}", file=sys.stderr)
+            print(f"next: phrour-repograph --db {args.db} query --name {printable(args.key)}", file=sys.stderr)
             return 2
         reached = graph.walk(args.key, depth=args.depth, min_confidence=args.min_confidence)
     finally:
@@ -353,8 +357,8 @@ def _cmd_paths(args) -> int:
     try:
         for key in (args.src, args.dst):
             if graph.get(key) is None:
-                print(f"phrour-repograph: unknown node key {key}", file=sys.stderr)
-                print(f"next: phrour-repograph --db {args.db} query --name {key}", file=sys.stderr)
+                print(f"phrour-repograph: unknown node key {printable(key)}", file=sys.stderr)
+                print(f"next: phrour-repograph --db {args.db} query --name {printable(key)}", file=sys.stderr)
                 return 2
         found = graph.paths(
             args.src,
@@ -369,7 +373,7 @@ def _cmd_paths(args) -> int:
         _emit(found, True)
     else:
         for trail in found:
-            print(" -> ".join(trail))
+            print(" -> ".join(printable(step) for step in trail))
         print(f"{len(found)} path(s).")
     return 0 if found else 1
 
@@ -476,7 +480,10 @@ def _cmd_impact(args) -> int:
         impact = analyze(graph, name, files, depth=args.depth, min_confidence=args.min_confidence)
         record = None
         if args.record:
-            command = f"phrour-repograph impact {root} --files {','.join(files)} --json"
+            command = (
+                f"phrour-repograph impact {shlex.quote(str(root))} "
+                f"--files {','.join(shlex.quote(name) for name in files)} --json"
+            )
             record = build_record(
                 graph, name, impact, since=args.since, command=command
             )
@@ -492,7 +499,7 @@ def _cmd_impact(args) -> int:
             flag = "SECURITY " if item.get("security") else ""
             print(f"{item['depth']}  {flag}{_node_line(item)}")
         for test in impact.tests:
-            print(f"test {test['name']}  {test.get('path')}")
+            print(f"test {printable(test['name'])}  {printable(test.get('path') or '')}")
         for unknown in impact.unknowns:
             print(f"unknown: {unknown}")
         if args.record:
@@ -528,8 +535,8 @@ def _cmd_select_tests(args) -> int:
         _emit({"tests": tests, "stale_index": stale_index}, True)
     else:
         for test in tests:
-            print(f"{test['name']}  {test.get('path')}")
-            print(f"  via {' -> '.join(test['chain'])}")
+            print(f"{printable(test['name'])}  {printable(test.get('path') or '')}")
+            print(f"  via {' -> '.join(printable(step) for step in test['chain'])}")
         print(f"{len(tests)} test(s) selected.")
     return 0
 
@@ -537,17 +544,37 @@ def _cmd_select_tests(args) -> int:
 def _cmd_lens(args) -> int:
     graph = Graph(args.db)
     try:
-        nodes = []
+        # One budget for the whole list, but a fair share per kind: a repo with a
+        # hundred endpoints must not crowd rules and services out of the lens.
+        groups: list[list[dict]] = []
+        totals: dict[str, int] = {}
         for kind in sorted(HIGHLIGHT_KINDS):
-            nodes.extend(graph.query(kind=kind, repo=args.repo, limit=args.limit))
-        nodes.extend(
-            node
-            for node in graph.query(kind="function", repo=args.repo, limit=args.limit)
-            if (node.get("attrs") or {}).get("entrypoint")
+            items = sorted(
+                graph.query(kind=kind, repo=args.repo, limit=args.limit),
+                key=lambda item: (item["name"], item["key"]),
+            )
+            if items:
+                groups.append(items)
+                totals[kind] = len(items)
+        entrypoints = sorted(
+            (
+                node
+                for node in graph.query(kind="function", repo=args.repo, limit=args.limit)
+                if (node.get("attrs") or {}).get("entrypoint") and is_security_highlight(node)
+            ),
+            key=lambda item: (item["name"], item["key"]),
         )
-        nodes = [node for node in nodes if is_security_highlight(node)]
-        nodes.sort(key=lambda item: (item["kind"], item["name"], item["key"]))
-        nodes = nodes[: args.limit]
+        if entrypoints:
+            groups.append(entrypoints)
+            totals["function(entrypoint)"] = len(entrypoints)
+        nodes = []
+        while len(nodes) < args.limit and any(groups):
+            for group in list(groups):
+                if group and len(nodes) < args.limit:
+                    nodes.append(group.pop(0))
+                if not group:
+                    groups.remove(group)
+        available = sum(totals.values())
     finally:
         graph.close()
     if args.json:
@@ -556,6 +583,14 @@ def _cmd_lens(args) -> int:
         for node in nodes:
             print(_node_line(node))
         print(f"{len(nodes)} security node(s).")
+        if available > len(nodes):
+            shown: dict[str, int] = {}
+            for node in nodes:
+                shown[node["kind"]] = shown.get(node["kind"], 0) + 1
+            detail = ", ".join(
+                f"{kind} {shown.get(kind, 0)}/{count}" for kind, count in sorted(totals.items())
+            )
+            print(f"  ... {available - len(nodes)} more; raise --limit ({detail})", file=sys.stderr)
     return 0 if nodes else 1
 
 

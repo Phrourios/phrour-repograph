@@ -18,7 +18,7 @@ from pathlib import Path
 
 from .graph import Graph
 from .indexers import docs, infra, python_indexer, rules
-from .model import Edge, Node, repo_key
+from .model import Edge, Node, printable, repo_key
 from .modulemap import canonical_dotted
 
 SKIP_DIRS = {
@@ -66,6 +66,7 @@ class Summary:
     nodes: int = 0
     edges: int = 0
     errors: list[str] = field(default_factory=list)
+    warning: str | None = None
 
     def as_dict(self) -> dict:
         return {
@@ -79,7 +80,13 @@ class Summary:
             "nodes": self.nodes,
             "edges": self.edges,
             "errors": list(self.errors),
+            "warning": self.warning,
         }
+
+
+def _printable(text: str) -> str:
+    """Escape control bytes and non-ASCII: safe to print, cannot forge output."""
+    return printable(text)
 
 
 def _secret_like(path: Path) -> bool:
@@ -278,7 +285,7 @@ def _link_web_endpoints(graph: Graph, repo: str) -> None:
             row[0]
             for row in conn.execute(
                 "SELECT key FROM nodes WHERE repo = ? AND kind = 'service' "
-                "AND json_extract(attrs, '$.source') IN ('docker-compose', 'kubernetes')",
+                "AND path <> '' AND json_extract(attrs, '$.source') IN ('docker-compose', 'kubernetes')",
                 (repo,),
             )
         )
@@ -345,15 +352,19 @@ def _fold_ingress_backends(conn, repo: str) -> None:
             (repo,),
         )
     )
+    if not stubs:
+        return
+    # One pass over the real services, grouped by name: per-stub lookup is a dict read,
+    # so a manifest with a thousand backends stays linear.
+    by_name: dict[str, list[str]] = {}
+    for key, name in conn.execute(
+        "SELECT key, name FROM nodes WHERE repo = ? AND kind = 'service' "
+        "AND json_extract(attrs, '$.source') IN ('docker-compose', 'kubernetes')",
+        (repo,),
+    ):
+        by_name.setdefault(name, []).append(key)
     for stub_key, stub_name in stubs:
-        real = [
-            row[0]
-            for row in conn.execute(
-                "SELECT key FROM nodes WHERE repo = ? AND kind = 'service' AND name = ? "
-                "AND json_extract(attrs, '$.source') IN ('docker-compose', 'kubernetes')",
-                (repo, stub_name),
-            )
-        ]
+        real = by_name.get(stub_name, [])
         if len(real) != 1:
             continue
         target = real[0]
@@ -377,16 +388,22 @@ def _fold_ingress_backends(conn, repo: str) -> None:
             conn.execute("DELETE FROM nodes WHERE key = ?", (stub_key,))
 
 
-_ORIGIN_RE = re.compile(r"^(?:[^@/]+@)?([^/:]+)[:/](.+)$")
+_HOST_RE = re.compile(r"^[A-Za-z0-9._-]*[A-Za-z0-9.-]\.[A-Za-z0-9.-]+$")
+# Everything a real repo path contains. Deliberately excludes '@', whitespace, quotes,
+# backslashes and every control character: an origin URL is attacker-authored data once
+# a submodule carries it, and the slug lands in node keys, CLI output and SEF records.
+_PATH_RE = re.compile(r"^[A-Za-z0-9._~%+/-]+$")
 
 
 def _normalize_origin(url: str) -> str | None:
     """Turn a git origin URL into `host/org/repo`. Credentials never survive.
 
     Accepts `git@host:org/repo.git`, `ssh://git@host/org/repo.git` and
-    `https://[user[:token]@]host/org/repo.git`; strips `.git` and trailing slashes.
-    Subgroups keep their path. `file://` remotes, bare hosts and anything unparseable
-    return None: a local path or a host alone names no project.
+    `https://[user[:token]@]host/org/repo.git`; strips `.git`, trailing slashes, and
+    everything a `?` or `#` starts (query strings and fragments have carried private
+    tokens). Subgroups keep their path. Hosts and paths are validated against strict
+    allowlists, so control sequences, embedded `@` and stray syntax return None:
+    `file://` remotes, bare hosts and anything else unparseable fall back to the path hash.
     """
     text = url.strip()
     if not text or text.startswith("file://"):
@@ -395,21 +412,37 @@ def _normalize_origin(url: str) -> str | None:
         if text.startswith(scheme):
             text = text[len(scheme) :]
             break
+    # Git reads everything after the first `?` or `#` as parameters, not identity.
+    for separator in ("?", "#"):
+        index = text.find(separator)
+        if index >= 0:
+            text = text[:index]
+    # Userinfo is every byte up to the last `@` before the first `/`: a password that
+    # itself contains `@` is still fully dropped.
+    head = text.find("/")
+    at = text.rfind("@", 0, len(text) if head < 0 else head)
+    if at >= 0:
+        text = text[at + 1 :]
     if text.endswith("/"):
         text = text[:-1]
     if text.endswith(".git"):
         text = text[:-4]
-    match = _ORIGIN_RE.match(text)
-    if not match:
-        return None
-    host, path = match.groups()
+    if ":" in text and (text.find(":") < (text.find("/") if "/" in text else len(text))):
+        host, _, path = text.partition(":")
+        if path.split("/")[0].isdigit():
+            path = path.split("/", 1)[1] if "/" in path else ""  # host:port/path
+    else:
+        host, _, path = text.partition("/")
+    host = host.lower()
     path = path.strip("/")
-    if "/" not in path or "." not in host:
-        return None  # need at least org/repo under a dotted host
-    return f"{host.lower()}/{path}"
+    if not path or "/" not in path:
+        return None  # a host alone, or a bare repo name, is not an identity
+    if not _HOST_RE.fullmatch(host) or not _PATH_RE.fullmatch(path):
+        return None
+    return f"{host}/{path}"
 
 
-def repo_identity(root: Path) -> str:
+def repo_identity(root: Path, *, trust_origin: bool = True) -> str:
     """The repository's stable name: origin slug, or directory name plus path hash.
 
     A git checkout with a remote is that remote: two checkouts of one project share keys
@@ -432,22 +465,39 @@ def repo_identity(root: Path) -> str:
                 url = proc.stdout.strip()
         except (OSError, subprocess.TimeoutExpired):
             url = ""
-        slug = _normalize_origin(url) if url else None
+        slug = _normalize_origin(url) if (url and trust_origin) else None
         if slug:
             return slug
         digest = hashlib.sha256(str(root).encode("utf-8")).hexdigest()[:8]
-        return f"{root.name}-{digest}"
-    return root.name
+        # The directory name is the operator's choice, but it still reaches terminals
+        # and keys: keep printable ASCII and let the hash carry identity.
+        safe = _printable(root.name) or "checkout"
+        return f"{safe}-{digest}"
+    return _printable(root.name) or "directory"
 
 
 def index_repository(
-    graph: Graph, root: Path, *, now: str | None = None, force: bool = False, repo: str | None = None
+    graph: Graph,
+    root: Path,
+    *,
+    now: str | None = None,
+    force: bool = False,
+    repo: str | None = None,
+    trust_origin: bool = True,
 ) -> Summary:
     root = root.resolve()
     if not root.is_dir():
         raise NotADirectoryError(f"not a directory: {root}")
-    # --repo overrides; otherwise the origin slug, or name+hash for remote-less checkouts.
-    repo = unicodedata.normalize("NFC", repo) if repo else unicodedata.normalize("NFC", repo_identity(root))
+    # --repo overrides; otherwise the origin slug, or name+hash for remote-less
+    # checkouts. trust_origin=False is for trees nobody named by hand (workspace
+    # children, submodules): their origin is data inside the indexed tree, so a
+    # repository can otherwise claim any other project's key by shipping a
+    # .gitmodules that points elsewhere, and merge its nodes into that project.
+    if repo:
+        repo = unicodedata.normalize("NFC", repo)
+    else:
+        identity = repo_identity(root) if trust_origin else repo_identity(root, trust_origin=False)
+        repo = unicodedata.normalize("NFC", identity)
     summary = Summary(repo=repo)
     stamp = now_iso(now)
     context = Context(repo=repo, root=root)
@@ -541,9 +591,26 @@ def index_repository(
         summary.nodes += len(nodes)
         summary.edges += len(edges)
 
-    # Files that disappeared take their nodes with them.
-    for relative in sorted(set(previous) - seen):
-        graph.remove_file(repo, relative)
+    # Files that disappeared take their nodes with them - but only while one working
+    # tree owns the key. A second checkout of the same origin (two clones, a submodule
+    # of the same project) indexes different paths under the same repo name; deleting
+    # what it does not carry would erase the other tree's files, nodes and the edges
+    # that justify a security answer. The reader must never see a silently clean graph.
+    roots = graph.repo_roots(repo)
+    other_trees = [item for item in roots if item != str(root)]
+    if other_trees:
+        # Paths can arrive through submodules, so even this message is filtered: an
+        # escape byte in a name must not rewrite the terminal it is printed in.
+        summary.warning = (
+            f"'{_printable(repo)}' has more than one working tree: indexing {_printable(str(root))} "
+            f"while {', '.join(_printable(item) for item in other_trees)} "
+            "is also recorded. Files missing here were NOT deleted (they belong to the other tree). "
+            "To index both apart, give one a name: index --repo NAME PATH"
+        )
+    else:
+        for relative in sorted(set(previous) - seen):
+            graph.remove_file(repo, relative)
+    graph.add_repo_root(repo, str(root))
 
     # Import bindings resolve only once the whole symbol table is in, and orphan edges can
     # exist while files are indexed in order; both resolve once at the end.
@@ -564,10 +631,11 @@ def index_workspace(graph: Graph, root: Path, *, now: str | None = None, force: 
         raise NotADirectoryError(f"not a directory: {root}")
     summaries: list[Summary] = []
     if (root / ".git").exists():
+        # The root was named by the operator, so its own origin is theirs.
         summaries.append(index_repository(graph, root, now=now, force=force))
     for child in sorted(root.iterdir()):
         if child.is_dir() and (child / ".git").exists() and child.name not in SKIP_DIRS:
-            summaries.append(index_repository(graph, child, now=now, force=force))
+            summaries.append(index_repository(graph, child, now=now, force=force, trust_origin=False))
     return [summary.as_dict() for summary in summaries]
 
 

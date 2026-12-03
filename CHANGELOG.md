@@ -6,6 +6,83 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed (Strix review of PR #28, round 7)
+- A demoted survivor (path-less service kept alive by another file's edge) now
+  takes `attrs.source = "referenced"` - the shape a fresh index gives a
+  referenced service - and the single-service census only counts services a
+  manifest still declares, so no phantom can pull every endpoint onto itself.
+
+### Fixed (Strix review of PR #28, round 6)
+- Repo-wide inference edges (created with an empty path) no longer count as
+  another file's evidence in node cleanup: a removed or renamed manifest's
+  service really goes away instead of lingering as a phantom that makes the
+  endpoint linker refuse the exposure.
+- Compose service line lookup scans the file once (`_first_lines`), not once per
+  service: a manifest with thousands of services indexes in linear time, and
+  quoted keys (`"db":`) now find their line.
+
+### Fixed (Strix review of PR #28, round 5)
+- Node cleanup keeps a node while any other file's edge still targets it (not
+  just `defines`), so removing the manifest that defines a service no longer
+  strands the untouched file's `routes_to` or `depends_on` edge at the next
+  prune; survivors re-point to a declaring file that still exists, or become
+  the path-less stub a fresh index would build.
+
+### Fixed (Strix review of PR #28, round 4)
+- The SEF record's `reproduction.command` is shell-quoted (`shlex.quote`) around
+  the repository root, every changed file name and the `--since` value: a
+  committed file named `x$(id).py` can no longer turn the documented
+  reproduction step into a command that runs when a reviewer replays it.
+
+### Fixed (Strix review of PR #28, round 3)
+- Every remaining raw print site passes `printable()`: trace/paths echoes,
+  node-key errors, `select-tests` names, chains and trails. No CLI line can be
+  forged by a crafted name any more.
+- `lens` shares its `--limit` between kinds round-robin, so a repo with many
+  endpoints still shows its rules and services; the text output reports what
+  is held back with per-kind counts.
+- Repository identity trusts an origin URL only where a human named the tree:
+  `index PATH` and `--repo`, never workspace-discovered children. A child
+  repository (submodule) can no longer claim another project's key by shipping
+  a remote URL that points at it; workspace children get name+hash identity.
+- Edges are keyed by their creating file: `PRIMARY KEY (src, dst, kind, path)`,
+  `path NOT NULL DEFAULT ''` (schema version 3). Two manifests declaring one
+  edge keep two rows, and replacing or removing either file leaves the other's
+  row standing. Stores from schema 2 are refused with the rebuild hint.
+
+### Fixed (Strix review of PR #28, round 2)
+- One escape boundary for printed text: `model.printable()` backslash-escapes
+  control bytes and non-ASCII, and every raw CLI line (node listings, test
+  names and paths, parse errors, key echoes) passes through it. A crafted file
+  name like `evil\x1b[31mX.py` can no longer forge or rewrite tool output;
+  JSON emitters are already escaped by the encoder.
+- Replacing or removing one manifest no longer deletes another manifest's
+  edges that share a node: cleanup deletes edges created by the file being
+  replaced and keeps nodes any other file still declares. A compose base and
+  its override may both declare one service; each file's `exposes` ports now
+  survive the other's reindex.
+
+### Fixed (Strix review of PRs #24 and #25)
+- A referenced-service stub can no longer overwrite the real `service` node built
+  from a manifest: `upsert_node` refuses updates whose attrs come from a path-less
+  stub when the stored node has a file. Compose `depends_on` stubs are covered too.
+- The Kubernetes ingress backend fold groups services by name in one pass, so a
+  manifest with many backends no longer costs one scan per backend.
+- Repository identity: origin URLs are parsed the way Git parses them - query
+  strings and fragments dropped, userinfo is everything before the last `@`
+  before the first path segment, `host:port` handled - and host and path pass
+  strict allowlists, so `?private_token=` values, `@`-bearing passwords and
+  control sequences never reach node keys, CLI output or SEF records. Fallback
+  names are printable ASCII plus the path hash.
+- Indexing a second working tree of one origin no longer deletes the first
+  tree's files, nodes and edges. Pruning runs only while one tree owns the repo
+  key; otherwise `index` says so on stderr, sets `warning` in the summary, and
+  keeps every row. `index --repo NAME` keeps trees apart on purpose.
+- YAML items written as `- key:` (common Kubernetes Ingress style) keep their
+  nested block; `http.paths` under such an item is parsed, not dropped.
+- `endpoint` joined `HIGHLIGHT_KINDS`: `lens` lists routes and impact highlights
+  changes that reach a network entry point, matching the docs shipped with #24.
+
 ### Added
 
 - Cross-module call resolution, scope-aware. Named imports (`from m import fn` + `fn(x)`,
