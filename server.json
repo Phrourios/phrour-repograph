@@ -20,7 +20,7 @@
       "transport": {
         "type": "stdio"
       },
-      "args": ["mcp", "--db", "{cwd}/.phrour-repograph/graph.db"]
+      "args": ["--db", "{cwd}/.phrour-repograph/graph.db", "mcp"]
     }
   ],
   "maintainers": [
