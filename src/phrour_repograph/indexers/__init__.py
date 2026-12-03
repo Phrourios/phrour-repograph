@@ -12,3 +12,11 @@ class Context:
     root: Path
     files: list[Path] = field(default_factory=list)
     module_keys: dict[str, str] = field(default_factory=dict)
+
+
+class ParseError(Exception):
+    """A file cannot be parsed with the documented subset.
+
+    Indexers raise this instead of recursing forever, expanding aliases or guessing. The
+    indexer loop collects it per file: one hostile file fails alone and the run continues.
+    """

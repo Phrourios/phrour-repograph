@@ -56,8 +56,10 @@ class Summary:
     unchanged: int = 0
     skipped_secret: int = 0
     skipped_large: int = 0
+    failed: int = 0
     nodes: int = 0
     edges: int = 0
+    errors: list[str] = field(default_factory=list)
 
     def as_dict(self) -> dict:
         return {
@@ -67,8 +69,10 @@ class Summary:
             "unchanged": self.unchanged,
             "skipped_secret": self.skipped_secret,
             "skipped_large": self.skipped_large,
+            "failed": self.failed,
             "nodes": self.nodes,
             "edges": self.edges,
+            "errors": list(self.errors),
         }
 
 
@@ -161,7 +165,8 @@ def index_repository(graph: Graph, root: Path, *, now: str | None = None, force:
             continue
         digest = sha256_file(path)
         record = previous.get(relative)
-        if record and record["sha256"] == digest and not force:
+        # A file that failed to parse is retried on the next run, so its warning repeats.
+        if record and record["sha256"] == digest and record["indexer"] != "failed" and not force:
             summary.unchanged += 1
             continue
 
@@ -174,10 +179,24 @@ def index_repository(graph: Graph, root: Path, *, now: str | None = None, force:
         used = "base"
         for module in INDEXERS:
             if module.matches(path):
-                extra_nodes, extra_edges = module.index(path, context, relative)
-                nodes.extend(extra_nodes)
-                edges.extend(extra_edges)
-                used = module.NAME
+                try:
+                    extra_nodes, extra_edges = module.index(path, context, relative)
+                except RecursionError:
+                    summary.failed += 1
+                    if len(summary.errors) < 100:
+                        summary.errors.append(f"{relative}: {module.NAME}: recursion limit hit")
+                    extra_nodes, extra_edges = [], []
+                    used = "failed"
+                except Exception as exc:  # one hostile file must not end the run
+                    summary.failed += 1
+                    if len(summary.errors) < 100:
+                        summary.errors.append(f"{relative}: {module.NAME}: {exc}")
+                    extra_nodes, extra_edges = [], []
+                    used = "failed"
+                else:
+                    nodes.extend(extra_nodes)
+                    edges.extend(extra_edges)
+                    used = module.NAME
                 break
 
         graph.replace_file(repo, relative, digest, size, used, nodes, edges, stamp)
