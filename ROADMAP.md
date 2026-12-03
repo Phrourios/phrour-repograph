@@ -4,9 +4,10 @@ Dates are targets, not promises. Every item names the check that proves it done.
 
 ## Now: 0.1.x shipped
 
-Published 2026-12-03: `v0.1.0` on PyPI with PEP 740 attestations; `v0.1.1` the same day with
-reviewer-driven fixes: README correctness, `impact --no-index`, public-text cleanup, PyPI
-keywords and classifiers. 121 tests, CI on ubuntu and windows for Python 3.11-3.14, bench and
+Published 2026-12-03: `v0.1.0` on PyPI with PEP 740 attestations, then `v0.1.1` through
+`v0.1.3` the same day: reviewer-driven fixes (`README` correctness, `impact --no-index`,
+public-text cleanup, PyPI keywords and classifiers) and a `--version` fix so the reported
+version can no longer drift from the release. 121 tests, CI on ubuntu and windows for Python 3.11-3.14, bench and
 zizmor green. Remaining: the MCP registry listing.
 
 Everything below landed in 0.1.0:

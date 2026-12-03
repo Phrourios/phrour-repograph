@@ -14,6 +14,16 @@ All notable changes to this project are documented here. The format follows
   the refusal repeats on every run (`index --verbose` shows it). Found by the Strix review,
   2026-12-03.
 
+## [0.1.3] - 2026-12-03
+
+### Fixed
+
+- `--version` reported `0.1.0` in the 0.1.1 and 0.1.2 wheels: the version string was hardcoded
+  in `src/phrour_repograph/__init__.py` and was not bumped with the releases. It now reads the
+  installed distribution metadata (stdlib `importlib.metadata`), falling back to
+  `pyproject.toml` in a source checkout, so it cannot drift again. A test asserts
+  `__version__`, the CLI output and `pyproject.toml` agree.
+
 ## [0.1.2] - 2026-12-03
 
 ### Fixed
