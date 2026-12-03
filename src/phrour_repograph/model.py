@@ -54,8 +54,10 @@ PROVENANCE = {"observed", "inferred"}
 
 # Confidence tiers, documented in the README table.
 # 1.0       observed: the relationship is written literally in a source file.
-# 0.7 - 0.9 heuristic: a parser heuristic or naming convention inferred it (regex Terraform
-#           scans, "a test file imports a module, so it tests it").
+# 0.9 - 0.95  statically bound: the import binding is literal; only the cross-module link
+#           is inferred (PY-IMP-1, PY-ATT-1, TS-SYM-1; minus 0.05 per re-export hop).
+# 0.7 - 0.8  heuristic: a parser heuristic or naming convention inferred it ("a test file
+#           imports a module, so it tests it" 0.8, unresolved imported-symbol call 0.8).
 # 0.4 - 0.6 weak: a bare text mention or a guess-shaped link; review before trusting.
 CONFIDENCE_OBSERVED = 1.0
 CONFIDENCE_HEURISTIC = 0.7

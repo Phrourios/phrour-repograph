@@ -138,6 +138,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_tests.add_argument("--files", help="comma separated repo-relative paths")
     p_tests.add_argument("--changed", action="append", default=[], help="changed node key, repeatable")
     p_tests.add_argument("--depth", type=int, default=3)
+    p_tests.add_argument("--min-confidence", type=_confidence, default=0.0,
+                         help="do not follow edges below this confidence (0.9 keeps symbol-level links only)")
     p_tests.add_argument("--json", action="store_true")
 
     p_lens = sub.add_parser("lens", help="list security-relevant nodes")
@@ -443,7 +445,7 @@ def _cmd_select_tests(args) -> int:
             )
             print(f"next: phrour-repograph --db {args.db} impact {root} --since HEAD~1", file=sys.stderr)
             return 2
-        tests = select_tests(graph, keys, max_depth=args.depth)
+        tests = select_tests(graph, keys, max_depth=args.depth, min_confidence=args.min_confidence)
     finally:
         graph.close()
     if args.json:
