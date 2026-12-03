@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed (Strix review of PR #28, round 4)
+- The SEF record's `reproduction.command` is shell-quoted (`shlex.quote`) around
+  the repository root, every changed file name and the `--since` value: a
+  committed file named `x$(id).py` can no longer turn the documented
+  reproduction step into a command that runs when a reviewer replays it.
+
 ### Fixed (Strix review of PR #28, round 3)
 - Every remaining raw print site passes `printable()`: trace/paths echoes,
   node-key errors, `select-tests` names, chains and trails. No CLI line can be

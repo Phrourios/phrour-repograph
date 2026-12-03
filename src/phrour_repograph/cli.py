@@ -7,6 +7,7 @@ failure the caller asked for, 2 a usage error.
 from __future__ import annotations
 
 import argparse
+import shlex
 import json
 import sys
 import warnings
@@ -479,7 +480,10 @@ def _cmd_impact(args) -> int:
         impact = analyze(graph, name, files, depth=args.depth, min_confidence=args.min_confidence)
         record = None
         if args.record:
-            command = f"phrour-repograph impact {root} --files {','.join(files)} --json"
+            command = (
+                f"phrour-repograph impact {shlex.quote(str(root))} "
+                f"--files {','.join(shlex.quote(name) for name in files)} --json"
+            )
             record = build_record(
                 graph, name, impact, since=args.since, command=command
             )

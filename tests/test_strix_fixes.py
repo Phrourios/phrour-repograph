@@ -412,3 +412,28 @@ def test_lens_shares_its_budget_between_kinds(tmp_path: Path, capsys) -> None:
     assert code == 0
     kinds = {line.split()[0] for line in out.splitlines() if line and not line[0].isdigit()}
     assert "service" in kinds and "endpoint" in kinds, out
+
+
+@needs_git
+def test_recorded_reproduction_command_is_shell_quoted(tmp_path: Path, capsys) -> None:
+    """Strix on #28 round 4: a committed file name must not become a live shell
+    payload in the evidence record's reproduction step."""
+    root = tmp_path / "repo"
+    write(root, "base.py", "X = 1\n")
+    git(root, "init", "-q")
+    git(root, "add", "-A")
+    git(root, "-c", "user.email=a@b.c", "-c", "user.name=t", "commit", "-qm", "base")
+    write(root, "x$(id).py", "Y = 2\n")
+    git(root, "add", "-A")
+    git(root, "-c", "user.email=a@b.c", "-c", "user.name=t", "commit", "-qm", "payload")
+    db = str(tmp_path / "g.db")
+    record = str(tmp_path / "r.sef.json")
+    main(["--db", db, "index", str(root)])
+    capsys.drain() if hasattr(capsys, "drain") else capsys.readouterr()
+    main(["--db", db, "impact", str(root), "--since", "HEAD~1", "--json", "--record", record])
+    data = json.loads(Path(record).read_text())
+    command = data["reproduction"]["command"]
+    assert "'x$(id).py'" in command, f"file name not shell-quoted: {command}"
+    tokens = __import__("shlex").split(command)
+    payload_tokens = [tok for tok in tokens if "x$(" in tok]
+    assert payload_tokens == ["x$(id).py"], payload_tokens
