@@ -7,6 +7,7 @@ working git, and the rest of the tests use the indexed graph.
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -30,8 +31,10 @@ from phrour_repograph.model import Edge, Node  # noqa: E402
 from phrour_repograph.report import build_record, dataset_sha256, write_record  # noqa: E402
 from phrour_repograph.select_tests import select  # noqa: E402
 
-WORKSPACE = Path(__file__).resolve().parents[2]
-VALIDATOR = WORKSPACE / "security-evidence-schema" / "validators" / "validate.py"
+# Optional external Security Evidence Format 1.0 validator for the record test below.
+# Set SEF_VALIDATOR to its path locally; the test skips when unset, so public
+# checkouts and published artifacts carry no workspace-specific path.
+VALIDATOR = Path(os.environ.get("SEF_VALIDATOR", ""))
 
 AUTH = """\
 def login(token):
