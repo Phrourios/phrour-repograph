@@ -78,7 +78,7 @@ _WATCHED = frozenset(
         ast.ExceptHandler,
         ast.If,
         ast.MatchClass,
-        ast.TypeAlias,
+        *({ast.TypeAlias} if hasattr(ast, "TypeAlias") else set()),  # PEP 695, 3.12+
     }
 )
 
@@ -247,10 +247,8 @@ def index(path: Path, context: Context, relative: str) -> tuple[list[Node], list
             rng = _range(node)
             if rng:
                 tc_ranges.append(rng)
-        elif node_type is ast.TypeAlias:
-            rng = _range(node)
-            if rng:
-                alias_ranges.append(rng)
+        elif node_type is getattr(ast, "TypeAlias", ()) and _range(node):
+            alias_ranges.append(_range(node))
         elif node_type is ast.MatchClass:
             cls = node.cls
             if isinstance(cls, (ast.Name, ast.Attribute)):
