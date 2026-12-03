@@ -23,9 +23,9 @@ record; use it when a result leaves the project.
 
 ## Scope
 
-Read `../docs/boundaries.md` before you add a capability. PhrourRepograph owns the code and
+Before you add a capability, check the project boundary. PhrourRepograph owns the code and
 infrastructure graph, change impact and test selection. ExploitGraph owns reachability and
-exploitability. If two rows could own a feature, fix the table first, with a date.
+exploitability. If a feature could sit in both, settle which project owns it first, with a date.
 
 ## Code rules
 

@@ -1,7 +1,7 @@
 # AGENTS.md: PhrourRepograph
 
-This file covers this repository (`PhrourRepograph/` in the workspace) only. The workspace
-rules in `../AGENTS.md` still apply.
+This file covers this repository (`PhrourRepograph/`) only. Where it is silent, follow the
+general agent rules of the development workspace.
 
 ## Before you change code
 

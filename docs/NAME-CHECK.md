@@ -1,8 +1,7 @@
 # Name check
 
-Registry and collision probes for the 2026-12-02 rename decision (deep-research DR-015,
-decision D-061). A 404 here means the name was free on that date on that registry. A free
-registry name is not a trademark clearance.
+Registry and collision probes for the 2026-12-02 rename decision. A 404 here means the name was
+free on that date on that registry. A free registry name is not a trademark clearance.
 
 ## Why this project does not use `cybergraph`
 
@@ -11,7 +10,7 @@ registry name is not a trademark clearance.
   ("Cybersecurity knowledge graph for code review with evidence-backed answers").
 - `CyberGraph` is contested: Mimecast trademark claims (their product renamed to Bannering
   in late 2026), Cybergraph LLC (New Jersey), and four or more GitHub projects. That part
-  comes from the DR-015 report; we did not re-verify the claims themselves.
+  comes from the internal name-research report; we did not re-verify the claims themselves.
 
 ## Chosen name for the public v0.1
 

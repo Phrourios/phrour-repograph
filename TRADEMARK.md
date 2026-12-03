@@ -1,7 +1,6 @@
 # Name and trademark notes
 
-Decided 2026-12-02 (deep-research DR-015, decision D-061). Registry probe dates and results:
-`docs/NAME-CHECK.md`.
+Decided 2026-12-02. Registry probe dates and results: `docs/NAME-CHECK.md`.
 
 - The public package and CLI name is `phrour-repograph`. It is a neutral working name chosen
   because it was free on PyPI, npm, crates.io and GitHub on 2026-12-02.

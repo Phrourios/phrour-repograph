@@ -9,8 +9,8 @@ After 1.0, breaking changes need a major version and twelve months of notice.
 - `2025-11-25` is served as a legacy fallback. It will be dropped no earlier than twelve
   months after the `2026-07-28` server shipped (so not before 2027-12), in a minor version,
   with a CHANGELOG note.
-- `2024-11-05`, `2025-03-26` and `2025-06-18` were dropped on 2026-12-02 (decision D-062)
-  before any public release, so no user was affected.
+- `2024-11-05`, `2025-03-26` and `2025-06-18` were dropped on 2026-12-02 before any public
+  release, so no user was affected.
 
 ## Store and ontology
 
