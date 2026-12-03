@@ -1,5 +1,5 @@
 <!-- phrourios:header:start -->
-<p align="center"><img src="assets/banner.svg" alt="PhrourRepograph banner" width="100%"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/Phrourios/phrour-repograph/main/assets/banner.svg" alt="PhrourRepograph banner" width="100%"></p>
 
 <p align="center">
   <img alt="License: Proprietary" src="https://img.shields.io/badge/license-Proprietary-6F7C80">
@@ -72,8 +72,9 @@ that stay the same from run to run and from agent to agent?
 - The infrastructure indexer: Dockerfile, compose, Kubernetes YAML and Terraform become
   `container`, `image`, `service`, `host`, `network`, `port` and `dependency` nodes. Environment
   variable names are recorded; their values are not.
-- Graph queries: `query`, `trace`, `paths`, `stats`, `export`, and the `lens` view of security
-  kinds (`rule`, `control`, `vulnerability`, `identity`, `service`, plus entrypoint functions).
+- Graph queries: `query`, `search`, `trace`, `paths`, `stats`, `export`, and the `lens` view of
+  security kinds (`rule`, `control`, `vulnerability`, `identity`, `service`, plus entrypoint
+  functions).
 - Change impact: `impact` maps changed files to changed nodes, walks outward up to a depth, and
   labels every reached node with depth and the key path that reached it. Inferred edges are
   flagged.
@@ -83,9 +84,10 @@ that stay the same from run to run and from agent to agent?
 - Test selection: `select-tests` walks forward from each test node to the changed keys and
   returns the tests, each with the key chain that justifies it.
 - SEF 1.0 output: `impact --record FILE` writes one evidence record with the indexed file set
-  hash, findings, evidence and limitations. See `../security-evidence-schema`.
-- MCP server: newline-delimited JSON-RPC 2.0 over stdio, negotiating protocol `2024-11-05`,
-  `2025-03-26` or `2025-06-18`, with five read-only tools. See below.
+  hash, findings, evidence and limitations.
+- MCP server: newline-delimited JSON-RPC 2.0 over stdio, speaking protocol `2026-07-28`
+  (stateless) and `2025-11-25` (legacy), refusing `2024-11-05`, `2025-03-26` and `2025-06-18`,
+  with five read-only tools. See below.
 - Workspace indexing: `index --workspace` indexes the root repository and every child git
   repository as separate names, and never folds a nested repository into its parent.
 - Measured on 2026-11-28 on the development workstation: 12 repositories, 318 files, 1384 nodes and 2602 edges in
@@ -135,16 +137,15 @@ phrour-repograph --db .phrour-repograph/graph.db lens --json
 
 Every command that prints a result takes `--json`. Exit codes: `0` success, `1` a finding the
 caller asked for (no path found, a security node in the impact, an empty lens), `2` a usage
-error. `impact` indexes the target repository before it analyses; the other commands read the
-existing database.
+error. `impact` indexes the target repository before it analyses; pass `--no-index` to analyse
+the database exactly as it is, for read-only use on a snapshot or a mounted database. The other
+commands read the existing database.
 
 <!-- mcp-name: io.github.Phrourios/phrour-repograph -->
 
 ## MCP server
 
-<!-- mcp-name: io.github.Phrourios/phrour-repograph -->
-
-`phrour-repograph --db PATH mcp` or `python -m phrour-repograph.mcp --db PATH` speaks MCP on stdin and
+`phrour-repograph --db PATH mcp` or `python3 -m phrour_repograph.mcp --db PATH` speaks MCP on stdin and
 stdout. Logs never go to stdout. `server.json` next to this README is the registry listing.
 
 The server is dual-era, per the `2026-07-28` protocol revision:
@@ -214,7 +215,7 @@ prompt built only from observed links is one flag away.
 PhrourRepograph owns the code and infrastructure graph, change impact and test selection. ExploitGraph
 owns reachability and exploitability of vulnerabilities. PhrourRepograph may carry a `vulnerability`
 node and an `affects` edge because the ontology is shared, but it does not decide whether a flaw
-is exploitable. If a feature could sit in both, fix the row in `../docs/boundaries.md` first.
+is exploitable.
 
 ## No LLM in the query path
 
@@ -238,7 +239,8 @@ for every reader.
 <!-- phrourios:standards:start -->
 ## Standards and references
 
-- [tree-sitter](https://tree-sitter.github.io/tree-sitter/), Incremental parsing for source code.
+- [MITRE ATT&CK](https://attack.mitre.org/), The technique framework the detection-rule indexer
+  maps Sigma and YARA tags onto.
 - [SQLite](https://sqlite.org/), The embedded database used for the graph store.
 - [Model Context Protocol](https://modelcontextprotocol.io/), The agent interface exposed by the MCP server.
 <!-- phrourios:standards:end -->
@@ -254,8 +256,7 @@ Phrourios Security builds security operations you can prove. This project is par
 
 All rights reserved, Soteria Solutions LLC. See `LICENSE`. Install, run and
 unmodified package redistribution for installation are allowed; anything else needs
-written permission. Decided 2026-12-03 (D-063), consistent with the Phrourios core
-projects rule of 2026-11-30.
+written permission.
 
 ## Contact
 
