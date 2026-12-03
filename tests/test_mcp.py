@@ -69,25 +69,26 @@ def call(graph, method, params=None, message_id=1):
 
 def test_initialize_handshake(demo):
     graph, _ = demo
-    reply = call(graph, "initialize", {"protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "t"}})
+    reply = call(graph, "initialize", {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "t"}})
     result = reply["result"]
-    assert result["protocolVersion"] == "2024-11-05"
+    assert result["protocolVersion"] == "2025-11-25"
     assert result["serverInfo"] == {"name": "phrour-repograph", "version": __version__}
     assert "tools" in result["capabilities"]
 
 
-
-
-def test_initialize_echoes_a_supported_newer_version(demo):
+def test_initialize_rejects_dropped_revisions(demo):
+    # D-062 (2026-12-02): 2024-11-05, 2025-03-26 and 2025-06-18 are no longer served.
     graph, _ = demo
     reply = call(graph, "initialize", {"protocolVersion": "2025-06-18"})
-    assert reply["result"]["protocolVersion"] == "2025-06-18"
+    assert reply["error"]["code"] == -32602
+    assert "2025-11-25" in reply["error"]["data"]["supported"]
 
 
-def test_initialize_falls_back_for_an_unknown_version(demo):
+def test_initialize_rejects_an_unknown_version(demo):
     graph, _ = demo
     reply = call(graph, "initialize", {"protocolVersion": "1999-01-01"})
-    assert reply["result"]["protocolVersion"] == "2024-11-05"
+    assert reply["error"]["code"] == -32602
+    assert "2025-11-25" in reply["error"]["data"]["supported"]
 
 
 def test_initialized_notification_has_no_reply(demo):
@@ -188,7 +189,7 @@ def test_subprocess_handshake(tmp_path):
     graph.close()
 
     messages = [
-        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05"}},
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25"}},
         {"jsonrpc": "2.0", "method": "notifications/initialized"},
         {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
         {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "get_node", "arguments": {"key": "module:x:y"}}},
