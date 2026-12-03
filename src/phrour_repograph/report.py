@@ -1,7 +1,7 @@
 """Build a SEF 1.0 record for one impact analysis.
 
 The record is an envelope: the graph gives the evidence, the findings say what needs review, and
-the limitations say what a static graph cannot see. See ../security-evidence-schema.
+the limitations say what a static graph cannot see. The envelope is Security Evidence Format 1.0.
 """
 
 from __future__ import annotations

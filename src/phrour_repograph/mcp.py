@@ -14,7 +14,7 @@ Two protocol eras share one pipe:
   metadata are served statelessly too, without demanding the handshake first. The tools are
   pure reads, so there is no session state to protect.
 
-Revisions 2024-11-05, 2025-03-26 and 2025-06-18 are not served (decision D-062, 2026-12-02);
+Revisions 2024-11-05, 2025-03-26 and 2025-06-18 are not served (dropped 2026-12-02);
 `initialize` under them fails with the supported list.
 
 Tools are read-only and annotated. They answer from the SQLite graph and from `git diff` on
