@@ -73,6 +73,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="index every child git repository under the path as its own repo",
     )
     p_index.add_argument("--verbose", action="store_true", help="list per-file parse errors")
+    p_index.add_argument(
+        "--repo",
+        help="name this checkout with, instead of the directory name (keeps same-named checkouts apart)",
+    )
 
     p_det = sub.add_parser("detections", help="rules that detect one technique")
     p_det.add_argument("technique", help="a MITRE id such as T1059, or a full technique key")
@@ -165,9 +169,14 @@ def _cmd_index(args) -> int:
     graph = Graph(args.db)
     try:
         if args.workspace:
+            if args.repo:
+                print("phrour-repograph: --repo names one checkout; drop --workspace to use it", file=sys.stderr)
+                return 2
             summaries = index_workspace(graph, Path(args.path), now=args.now, force=args.force)
         else:
-            summaries = [index_repository(graph, Path(args.path), now=args.now, force=args.force).as_dict()]
+            summaries = [
+                index_repository(graph, Path(args.path), now=args.now, force=args.force, repo=args.repo).as_dict()
+            ]
     except (NotADirectoryError, OSError) as exc:
         print(f"phrour-repograph: {exc}", file=sys.stderr)
         print("next: phrour-repograph index <existing directory>", file=sys.stderr)
