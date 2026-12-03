@@ -1,8 +1,8 @@
 <!-- phrourios:header:start -->
-<p align="center"><img src="assets/banner.svg" alt="CyberGraph banner" width="100%"></p>
+<p align="center"><img src="assets/banner.svg" alt="PhrourRepograph banner" width="100%"></p>
 
 <p align="center">
-  <img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-4FD6CF">
+  <img alt="License: Proprietary" src="https://img.shields.io/badge/license-Proprietary-6F7C80">
   <img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-3776AB">
   <img alt="SEF 1.0" src="https://img.shields.io/badge/SEF-1.0-4FD6CF">
   <img alt="Status: v0.1_scaffold" src="https://img.shields.io/badge/status-v0.1_scaffold-6F7C80">
@@ -11,10 +11,10 @@
 
 
 
-# CyberGraph
+# PhrourRepograph
 
 A persistent cybersecurity graph of code and infrastructure, with deterministic queries.
-CyberGraph indexes a repository into SQLite once, then answers three questions from the same
+PhrourRepograph indexes a repository into SQLite once, then answers three questions from the same
 graph: what does this change reach, which tests cover it, and which security-relevant node sits
 in the path.
 
@@ -29,8 +29,8 @@ graph store, change impact, test selection, CLI and MCP server work.
 | --- | --- |
 | Input | A repository tree |
 | Output | SQLite graph and deterministic query results |
-| Engine | `cybergraph` 0.1.0 |
-| License | Apache-2.0 |
+| Engine | `phrour-repograph` 0.1.0 |
+| License | All rights reserved (Soteria Solutions LLC) |
 <!-- phrourios:glance:end -->
 
 ## Getting started
@@ -38,9 +38,18 @@ graph store, change impact, test selection, CLI and MCP server work.
 Requires Python 3.11 or later. The project has no runtime dependencies.
 
 ```bash
+# run it without installing
+uvx phrour-repograph --help
+
+# or install it for your user
+pipx install phrour-repograph
+python3 -m pip install --user phrour-repograph
+
+# from a checkout (development)
 python3 -m pip install -e .
-cybergraph --version
-cybergraph --help
+
+phrour-repograph --version
+phrour-repograph --help
 ```
 
 <!-- phrourios:getting-started:end -->
@@ -109,19 +118,20 @@ python3 -m pytest -q
 Then, from a repository you want in the graph:
 
 ```bash
-cybergraph --db .cybergraph/graph.db init
-cybergraph --db .cybergraph/graph.db index .
-cybergraph --db .cybergraph/graph.db index /home/me/work --workspace
-cybergraph --db .cybergraph/graph.db stats --json
-cybergraph --db .cybergraph/graph.db query --kind function --name parse --json
-cybergraph --db .cybergraph/graph.db trace 'module:repo:pkg.auth' --depth 2 --json
-cybergraph --db .cybergraph/graph.db impact . --since HEAD~1 --json
-cybergraph --db .cybergraph/graph.db impact . --files src/auth.py --json --record impact.sef.json
-cybergraph --db .cybergraph/graph.db select-tests . --files src/auth.py --json
-cybergraph --db .cybergraph/graph.db detections T1071.001 --json
-cybergraph --db .cybergraph/graph.db tests-for file:myrepo:src/auth.py --json
-cybergraph --db .cybergraph/graph.db uncovered --limit 20
-cybergraph --db .cybergraph/graph.db lens --json
+phrour-repograph --db .phrour-repograph/graph.db init
+phrour-repograph --db .phrour-repograph/graph.db index .
+phrour-repograph --db .phrour-repograph/graph.db index /home/me/work --workspace
+phrour-repograph --db .phrour-repograph/graph.db stats --json
+phrour-repograph --db .phrour-repograph/graph.db query --kind function --name parse --json
+phrour-repograph --db .phrour-repograph/graph.db search "credential rotation" --json
+phrour-repograph --db .phrour-repograph/graph.db trace 'module:repo:pkg.auth' --depth 2 --json
+phrour-repograph --db .phrour-repograph/graph.db impact . --since HEAD~1 --json
+phrour-repograph --db .phrour-repograph/graph.db impact . --files src/auth.py --json --record impact.sef.json
+phrour-repograph --db .phrour-repograph/graph.db select-tests . --files src/auth.py --json
+phrour-repograph --db .phrour-repograph/graph.db detections T1071.001 --json
+phrour-repograph --db .phrour-repograph/graph.db tests-for file:myrepo:src/auth.py --json
+phrour-repograph --db .phrour-repograph/graph.db uncovered --limit 20
+phrour-repograph --db .phrour-repograph/graph.db lens --json
 ```
 
 Every command that prints a result takes `--json`. Exit codes: `0` success, `1` a finding the
@@ -129,13 +139,27 @@ caller asked for (no path found, a security node in the impact, an empty lens), 
 error. `impact` indexes the target repository before it analyses; the other commands read the
 existing database.
 
+<!-- mcp-name: io.github.Phrourios/phrour-repograph -->
+
 ## MCP server
 
-`cybergraph --db PATH mcp` or `python -m cybergraph.mcp --db PATH` speaks MCP on stdin and
-stdout. Logs never go to stdout.
+<!-- mcp-name: io.github.Phrourios/phrour-repograph -->
 
-Methods: `initialize`, `notifications/initialized`, `ping`, `tools/list`, `tools/call`. Unknown
-methods return `-32601`.
+`phrour-repograph --db PATH mcp` or `python -m phrour-repograph.mcp --db PATH` speaks MCP on stdin and
+stdout. Logs never go to stdout. `server.json` next to this README is the registry listing.
+
+The server is dual-era, per the `2026-07-28` protocol revision:
+
+- Modern clients send every request stateless with
+  `_meta["io.modelcontextprotocol/protocolVersion"]`. `server/discover` answers first and names
+  the supported versions; a version the server lacks answers `-32022` with that list. Results
+  carry `resultType`, list results carry `ttlMs` and `cacheScope`.
+- Legacy clients (revision `2025-11-25`) may send `initialize` first, or call the read-only
+  tools directly; plain requests are served statelessly. `ping` works only in this era.
+- Revisions `2024-11-05`, `2025-03-26` and `2025-06-18` are refused with the supported list.
+
+Methods: `server/discover`, `tools/list`, `tools/call`, plus legacy `initialize`, `ping` and
+notifications. Unknown methods return `-32601`.
 
 Tools:
 
@@ -147,8 +171,22 @@ Tools:
 | `analyze_change` | `root`, `since`, `files` | changed nodes, impacted nodes, tests, unknowns |
 | `select_tests` | `root`, `since`, `files` | tests plus the files a runner needs |
 
-Each tool result is one `content[0]` item of type `text` that holds a JSON string. The tools are
-read-only: they never index, write or execute.
+Each tool result is one `content[0]` item of type `text` that holds a JSON string, mirrored as
+`structuredContent`. The tools are read-only: they never index, write or execute. Every tool
+carries `annotations` (`readOnlyHint` true, `openWorldHint` false).
+
+Client configuration (Claude Desktop, OpenClaw, any stdio client):
+
+```json
+{
+  "mcpServers": {
+    "phrour-repograph": {
+      "command": "phrour-repograph",
+      "args": ["--db", "/path/to/repo/.phrour-repograph/graph.db", "mcp"]
+    }
+  }
+}
+```
 
 ## Ontology in one paragraph
 
@@ -159,10 +197,23 @@ provenance of `observed` or `inferred` plus a confidence: `contains`, `defines`,
 `calls`, `references`, `tests`, `exposes`, `depends_on`, `detects`, `documents`, `affects`,
 `owns`. The full list with one line each is in `docs/ontology.md`.
 
+## Edge confidence tiers
+
+Every edge carries a provenance and a confidence. The tiers are fixed:
+
+| Tier | Confidence | Meaning | Examples |
+| --- | --- | --- | --- |
+| observed | 1.0 | the relationship is written literally in a source file | `import`, `defines`, a Markdown link, `FROM ubuntu:22.04`, `depends_on` in Compose |
+| heuristic | 0.7 - 0.9 | a parser heuristic or naming convention inferred it | a Terraform reference found by block scan (0.7), "a test file imports a module, so it tests it" (0.8) |
+| weak | 0.4 - 0.6 | a text mention or a guess-shaped link; review before trusting | a bare file path named in prose (0.5), `COPY --from` of a non-stage name (0.6) |
+
+`--min-confidence` (CLI and MCP) drops edges below the threshold before walking, so a review
+prompt built only from observed links is one flag away.
+
 ## Boundary with ExploitGraph
 
-CyberGraph owns the code and infrastructure graph, change impact and test selection. ExploitGraph
-owns reachability and exploitability of vulnerabilities. CyberGraph may carry a `vulnerability`
+PhrourRepograph owns the code and infrastructure graph, change impact and test selection. ExploitGraph
+owns reachability and exploitability of vulnerabilities. PhrourRepograph may carry a `vulnerability`
 node and an `affects` edge because the ontology is shared, but it does not decide whether a flaw
 is exploitable. If a feature could sit in both, fix the row in `../docs/boundaries.md` first.
 
@@ -202,7 +253,10 @@ Phrourios Security builds security operations you can prove. This project is par
 
 ## License
 
-Apache-2.0. See `LICENSE`.
+All rights reserved, Soteria Solutions LLC. See `LICENSE`. Install, run and
+unmodified package redistribution for installation are allowed; anything else needs
+written permission. Decided 2026-12-03 (D-063), consistent with the Phrourios core
+projects rule of 2026-11-30.
 
 ## Contact
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -31,7 +32,7 @@ SKIP_DIRS = {
     ".pytest_cache",
     ".mypy_cache",
     ".ruff_cache",
-    ".cybergraph",
+    ".phrour-repograph",
     "target",
 }
 SECRET_NAMES = {".env", ".env.local", ".env.production", "id_rsa", "id_ed25519", "id_ecdsa"}
@@ -56,8 +57,10 @@ class Summary:
     unchanged: int = 0
     skipped_secret: int = 0
     skipped_large: int = 0
+    failed: int = 0
     nodes: int = 0
     edges: int = 0
+    errors: list[str] = field(default_factory=list)
 
     def as_dict(self) -> dict:
         return {
@@ -67,8 +70,10 @@ class Summary:
             "unchanged": self.unchanged,
             "skipped_secret": self.skipped_secret,
             "skipped_large": self.skipped_large,
+            "failed": self.failed,
             "nodes": self.nodes,
             "edges": self.edges,
+            "errors": list(self.errors),
         }
 
 
@@ -113,19 +118,31 @@ def sha256_file(path: Path) -> str:
 
 
 def now_iso(explicit: str | None = None) -> str:
+    """UTC stamp for this run. SOURCE_DATE_EPOCH pins it for reproducible exports."""
     if explicit:
         parsed = datetime.fromisoformat(explicit.replace("Z", "+00:00"))
         if parsed.tzinfo is None:
             parsed = parsed.replace(tzinfo=timezone.utc)
         return parsed.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    epoch = os.environ.get("SOURCE_DATE_EPOCH")
+    if epoch and epoch.isdigit():
+        return datetime.fromtimestamp(int(epoch), tz=timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
     return datetime.now(tz=timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
-def index_repository(graph: Graph, root: Path, *, now: str | None = None, force: bool = False) -> Summary:
+def canonical_path(path: str) -> str:
+    """Repo-relative POSIX NFC path: the one path form this store keeps."""
+    return unicodedata.normalize("NFC", path.replace("\\", "/"))
+
+
+def index_repository(
+    graph: Graph, root: Path, *, now: str | None = None, force: bool = False, repo: str | None = None
+) -> Summary:
     root = root.resolve()
     if not root.is_dir():
         raise NotADirectoryError(f"not a directory: {root}")
-    repo = root.name
+    # --repo lets two same-named checkouts keep distinct node keys.
+    repo = unicodedata.normalize("NFC", repo) if repo else root.name
     summary = Summary(repo=repo)
     stamp = now_iso(now)
     context = Context(repo=repo, root=root)
@@ -153,7 +170,7 @@ def index_repository(graph: Graph, root: Path, *, now: str | None = None, force:
 
     # Pass 2: hash, skip unchanged, index changed.
     for path in candidates:
-        relative = path.relative_to(root).as_posix()
+        relative = canonical_path(path.relative_to(root).as_posix())
         seen.add(relative)
         size = path.stat().st_size
         if size > MAX_FILE_BYTES:
@@ -161,7 +178,8 @@ def index_repository(graph: Graph, root: Path, *, now: str | None = None, force:
             continue
         digest = sha256_file(path)
         record = previous.get(relative)
-        if record and record["sha256"] == digest and not force:
+        # A file that failed to parse is retried on the next run, so its warning repeats.
+        if record and record["sha256"] == digest and record["indexer"] != "failed" and not force:
             summary.unchanged += 1
             continue
 
@@ -174,10 +192,24 @@ def index_repository(graph: Graph, root: Path, *, now: str | None = None, force:
         used = "base"
         for module in INDEXERS:
             if module.matches(path):
-                extra_nodes, extra_edges = module.index(path, context, relative)
-                nodes.extend(extra_nodes)
-                edges.extend(extra_edges)
-                used = module.NAME
+                try:
+                    extra_nodes, extra_edges = module.index(path, context, relative)
+                except RecursionError:
+                    summary.failed += 1
+                    if len(summary.errors) < 100:
+                        summary.errors.append(f"{relative}: {module.NAME}: recursion limit hit")
+                    extra_nodes, extra_edges = [], []
+                    used = "failed"
+                except Exception as exc:  # one hostile file must not end the run
+                    summary.failed += 1
+                    if len(summary.errors) < 100:
+                        summary.errors.append(f"{relative}: {module.NAME}: {exc}")
+                    extra_nodes, extra_edges = [], []
+                    used = "failed"
+                else:
+                    nodes.extend(extra_nodes)
+                    edges.extend(extra_edges)
+                    used = module.NAME
                 break
 
         graph.replace_file(repo, relative, digest, size, used, nodes, edges, stamp)

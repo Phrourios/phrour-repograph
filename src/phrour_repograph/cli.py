@@ -1,4 +1,4 @@
-"""Command line interface for CyberGraph.
+"""Command line interface for PhrourRepograph.
 
 Every command that prints a result supports --json. Exit codes: 0 success, 1 a finding or a
 failure the caller asked for, 2 a usage error.
@@ -19,7 +19,7 @@ from .recipes import detections, tests_for, uncovered
 from .report import build_record, write_record
 from .select_tests import select as select_tests
 
-DEFAULT_DB = ".cybergraph/graph.db"
+DEFAULT_DB = ".phrour-repograph/graph.db"
 
 
 def _emit(data, as_json: bool) -> None:
@@ -40,13 +40,23 @@ def _split_paths(text: str | None) -> list[str]:
     return [item.strip() for item in text.split(",") if item.strip()]
 
 
+def _confidence(text: str) -> float:
+    try:
+        value = float(text)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"not a number: {text}") from exc
+    if not 0.0 <= value <= 1.0:
+        raise argparse.ArgumentTypeError("confidence must be between 0 and 1")
+    return value
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="cybergraph",
+        prog="phrour-repograph",
         description="Persistent cybersecurity code and infrastructure graph.",
     )
     parser.add_argument("--db", default=DEFAULT_DB, help=f"graph database path (default {DEFAULT_DB})")
-    parser.add_argument("--version", action="version", version=f"cybergraph {__version__}")
+    parser.add_argument("--version", action="version", version=f"phrour-repograph {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_init = sub.add_parser("init", help="create the graph database")
@@ -61,6 +71,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--workspace",
         action="store_true",
         help="index every child git repository under the path as its own repo",
+    )
+    p_index.add_argument("--verbose", action="store_true", help="list per-file parse errors")
+    p_index.add_argument(
+        "--repo",
+        help="name this checkout with, instead of the directory name (keeps same-named checkouts apart)",
     )
 
     p_det = sub.add_parser("detections", help="rules that detect one technique")
@@ -87,9 +102,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_query.add_argument("--limit", type=int, default=200)
     p_query.add_argument("--json", action="store_true")
 
+    p_search = sub.add_parser("search", help="full-text search over node name, path and attrs")
+    p_search.add_argument("text")
+    p_search.add_argument("--repo")
+    p_search.add_argument("--limit", type=int, default=50)
+    p_search.add_argument("--json", action="store_true")
+
     p_trace = sub.add_parser("trace", help="walk out from one node")
     p_trace.add_argument("key")
     p_trace.add_argument("--depth", type=int, default=2)
+    p_trace.add_argument("--min-confidence", type=_confidence, default=0.0, help="skip edges below this confidence")
     p_trace.add_argument("--json", action="store_true")
 
     p_paths = sub.add_parser("paths", help="find paths between two nodes")
@@ -97,6 +119,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_paths.add_argument("dst")
     p_paths.add_argument("--max-depth", type=int, default=4)
     p_paths.add_argument("--limit", type=int, default=20)
+    p_paths.add_argument("--min-confidence", type=_confidence, default=0.0, help="skip edges below this confidence")
     p_paths.add_argument("--json", action="store_true")
 
     p_impact = sub.add_parser("impact", help="analyse a change set")
@@ -105,6 +128,7 @@ def build_parser() -> argparse.ArgumentParser:
     source.add_argument("--since", help="git ref to diff against, for example HEAD~1")
     source.add_argument("--files", help="comma separated repo-relative paths")
     p_impact.add_argument("--depth", type=int, default=2)
+    p_impact.add_argument("--min-confidence", type=_confidence, default=0.0, help="skip edges below this confidence")
     p_impact.add_argument("--json", action="store_true")
     p_impact.add_argument("--record", help="write a SEF record to this path")
 
@@ -122,6 +146,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_export = sub.add_parser("export", help="export the graph as JSON")
     p_export.add_argument("--out")
+    p_export.add_argument("--bundle", help="write a portable single-file SQLite copy here")
     p_export.add_argument("--json", action="store_true")
 
     p_mcp = sub.add_parser("mcp", help="serve the graph over MCP on stdio")
@@ -136,7 +161,7 @@ def _cmd_init(args) -> int:
         _emit({"db": str(Path(args.db)), "created": True}, True)
     else:
         print(f"created {args.db}")
-        print(f"next: cybergraph --db {args.db} index .")
+        print(f"next: phrour-repograph --db {args.db} index .")
     return 0
 
 
@@ -144,12 +169,17 @@ def _cmd_index(args) -> int:
     graph = Graph(args.db)
     try:
         if args.workspace:
+            if args.repo:
+                print("phrour-repograph: --repo names one checkout; drop --workspace to use it", file=sys.stderr)
+                return 2
             summaries = index_workspace(graph, Path(args.path), now=args.now, force=args.force)
         else:
-            summaries = [index_repository(graph, Path(args.path), now=args.now, force=args.force).as_dict()]
+            summaries = [
+                index_repository(graph, Path(args.path), now=args.now, force=args.force, repo=args.repo).as_dict()
+            ]
     except (NotADirectoryError, OSError) as exc:
-        print(f"cybergraph: {exc}", file=sys.stderr)
-        print("next: cybergraph index <existing directory>", file=sys.stderr)
+        print(f"phrour-repograph: {exc}", file=sys.stderr)
+        print("next: phrour-repograph index <existing directory>", file=sys.stderr)
         return 2
     finally:
         graph.close()
@@ -164,7 +194,15 @@ def _cmd_index(args) -> int:
             f"indexed {data['indexed']} of {data['files']} files in {data['repo']} "
             f"({data['unchanged']} unchanged, {data['nodes']} nodes, {data['edges']} edges)"
         )
-    print(f"next: cybergraph --db {args.db} stats")
+        if data["failed"]:
+            print(
+                f"warning: {data['failed']} file(s) failed to parse; add --verbose for the list",
+                file=sys.stderr,
+            )
+            if args.verbose:
+                for message in data["errors"]:
+                    print(f"  parse error: {message}", file=sys.stderr)
+    print(f"next: phrour-repograph --db {args.db} stats")
     return 0
 
 
@@ -179,7 +217,7 @@ def _cmd_detections(args) -> int:
     else:
         if not data["known"]:
             print(f"unknown technique: {data['technique']}")
-            print("next: cybergraph query --kind technique")
+            print("next: phrour-repograph query --kind technique")
             return 1
         print(f"{len(data['rules'])} rule(s) detect {data['technique']}")
         for rule in data["rules"]:
@@ -241,7 +279,7 @@ def _cmd_stats(args) -> int:
             print(f"node {kind:<14} {count}")
         for kind, count in data["edges"].items():
             print(f"edge {kind:<14} {count}")
-        print(f"next: cybergraph --db {args.db} query --kind function")
+        print(f"next: phrour-repograph --db {args.db} query --kind function")
     return 0
 
 
@@ -262,18 +300,37 @@ def _cmd_query(args) -> int:
     else:
         for node in nodes:
             print(_node_line(node))
-        print(f"{len(nodes)} node(s). next: cybergraph --db {args.db} trace <key>")
+        print(f"{len(nodes)} node(s). next: phrour-repograph --db {args.db} trace <key>")
     return 0
+
+
+def _cmd_search(args) -> int:
+    graph = Graph(args.db)
+    try:
+        try:
+            nodes = graph.search_text(args.text, repo=args.repo, limit=args.limit)
+        except RuntimeError as exc:
+            print(f"phrour-repograph: {exc}", file=sys.stderr)
+            return 2
+    finally:
+        graph.close()
+    if args.json:
+        _emit(nodes, True)
+    else:
+        for node in nodes:
+            print(_node_line(node))
+        print(f"{len(nodes)} node(s), best match first.")
+    return 0 if nodes else 1
 
 
 def _cmd_trace(args) -> int:
     graph = Graph(args.db)
     try:
         if graph.get(args.key) is None:
-            print(f"cybergraph: unknown node key {args.key}", file=sys.stderr)
-            print(f"next: cybergraph --db {args.db} query --name {args.key}", file=sys.stderr)
+            print(f"phrour-repograph: unknown node key {args.key}", file=sys.stderr)
+            print(f"next: phrour-repograph --db {args.db} query --name {args.key}", file=sys.stderr)
             return 2
-        reached = graph.walk(args.key, depth=args.depth)
+        reached = graph.walk(args.key, depth=args.depth, min_confidence=args.min_confidence)
     finally:
         graph.close()
     if args.json:
@@ -290,10 +347,16 @@ def _cmd_paths(args) -> int:
     try:
         for key in (args.src, args.dst):
             if graph.get(key) is None:
-                print(f"cybergraph: unknown node key {key}", file=sys.stderr)
-                print(f"next: cybergraph --db {args.db} query --name {key}", file=sys.stderr)
+                print(f"phrour-repograph: unknown node key {key}", file=sys.stderr)
+                print(f"next: phrour-repograph --db {args.db} query --name {key}", file=sys.stderr)
                 return 2
-        found = graph.paths(args.src, args.dst, max_depth=args.max_depth, limit=args.limit)
+        found = graph.paths(
+            args.src,
+            args.dst,
+            max_depth=args.max_depth,
+            limit=args.limit,
+            min_confidence=args.min_confidence,
+        )
     finally:
         graph.close()
     if args.json:
@@ -313,26 +376,26 @@ def _load_impact_files(args) -> list[str]:
 
 def _cmd_impact(args) -> int:
     if not args.since and not args.files:
-        print("cybergraph: impact needs --since REF or --files a.py,b.py", file=sys.stderr)
-        print("next: cybergraph impact . --since HEAD~1 --json", file=sys.stderr)
+        print("phrour-repograph: impact needs --since REF or --files a.py,b.py", file=sys.stderr)
+        print("next: phrour-repograph impact . --since HEAD~1 --json", file=sys.stderr)
         return 2
     root = Path(args.path).resolve()
     if not root.is_dir():
-        print(f"cybergraph: not a directory: {root}", file=sys.stderr)
+        print(f"phrour-repograph: not a directory: {root}", file=sys.stderr)
         return 2
     try:
         files = _load_impact_files(args)
     except RuntimeError as exc:
-        print(f"cybergraph: {exc}", file=sys.stderr)
+        print(f"phrour-repograph: {exc}", file=sys.stderr)
         return 2
 
     graph = Graph(args.db)
     try:
         index_repository(graph, root)
-        impact = analyze(graph, root.name, files, depth=args.depth)
+        impact = analyze(graph, root.name, files, depth=args.depth, min_confidence=args.min_confidence)
         record = None
         if args.record:
-            command = f"cybergraph impact {root} --files {','.join(files)} --json"
+            command = f"phrour-repograph impact {root} --files {','.join(files)} --json"
             record = build_record(
                 graph, root.name, impact, since=args.since, command=command
             )
@@ -353,7 +416,7 @@ def _cmd_impact(args) -> int:
             print(f"unknown: {unknown}")
         if args.record:
             print(f"record: {args.record}")
-        print(f"next: cybergraph --db {args.db} select-tests {root} --files <changed>")
+        print(f"next: phrour-repograph --db {args.db} select-tests {root} --files <changed>")
     return 1 if impact.highlighted else 0
 
 
@@ -366,10 +429,10 @@ def _cmd_select_tests(args) -> int:
             keys.extend(node["key"] for node in graph.query(repo=root.name, path=path, limit=10000))
         if not keys:
             print(
-                "cybergraph: no changed keys; pass --files or --changed",
+                "phrour-repograph: no changed keys; pass --files or --changed",
                 file=sys.stderr,
             )
-            print(f"next: cybergraph --db {args.db} impact {root} --since HEAD~1", file=sys.stderr)
+            print(f"next: phrour-repograph --db {args.db} impact {root} --since HEAD~1", file=sys.stderr)
             return 2
         tests = select_tests(graph, keys, max_depth=args.depth)
     finally:
@@ -413,8 +476,17 @@ def _cmd_export(args) -> int:
     graph = Graph(args.db)
     try:
         data = graph.export()
+        bundle = None
+        if args.bundle:
+            try:
+                bundle = str(graph.vacuum_into(args.bundle))
+            except RuntimeError as exc:
+                print(f"phrour-repograph: {exc}", file=sys.stderr)
+                return 2
     finally:
         graph.close()
+    if bundle:
+        print(f"bundle: {bundle}")
     if args.out:
         target = Path(args.out)
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -434,8 +506,8 @@ def _cmd_mcp(args) -> int:
     try:
         from .mcp import serve
     except ImportError:
-        print("cybergraph: the MCP server is not installed yet", file=sys.stderr)
-        print("next: cybergraph stats", file=sys.stderr)
+        print("phrour-repograph: the MCP server is not installed yet", file=sys.stderr)
+        print("next: phrour-repograph stats", file=sys.stderr)
         return 2
     serve(db=args.db)
     return 0
@@ -446,6 +518,7 @@ COMMANDS = {
     "index": _cmd_index,
     "stats": _cmd_stats,
     "query": _cmd_query,
+    "search": _cmd_search,
     "trace": _cmd_trace,
     "paths": _cmd_paths,
     "impact": _cmd_impact,
