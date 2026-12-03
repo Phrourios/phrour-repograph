@@ -5,7 +5,7 @@
   <img alt="License: Proprietary" src="https://img.shields.io/badge/license-Proprietary-6F7C80">
   <img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-3776AB">
   <img alt="SEF 1.0" src="https://img.shields.io/badge/SEF-1.0-4FD6CF">
-  <img alt="Status: 0.1.0 release candidate" src="https://img.shields.io/badge/status-0.1.0--rc-6F7C80">
+  <img alt="Status: 0.1.0 release candidate" src="https://img.shields.io/badge/status-0.1.0-4FD6CF">
 </p>
 <!-- phrourios:header:end -->
 
@@ -18,9 +18,9 @@ PhrourRepograph indexes a repository into SQLite once, then answers three questi
 graph: what does this change reach, which tests cover it, and which security-relevant node sits
 in the path.
 
-Status: 0.1.0 release candidate. The Python, infrastructure, detection rule and document
+Status: 0.1.0, published on PyPI. The Python, infrastructure, detection rule and document
 indexers, the graph store, change impact, test selection, CLI and the dual-era MCP server work.
-PyPI publication and the MCP registry listing are pending.
+The MCP registry listing is pending.
 
 <!-- phrourios:getting-started:start -->
 <!-- phrourios:glance:start -->
@@ -42,7 +42,7 @@ Requires Python 3.11 or later. The project has no runtime dependencies.
 # from a checkout (development)
 python3 -m pip install -e .
 
-# from PyPI, once 0.1.0 is published
+# from PyPI
 uvx phrour-repograph --help
 pipx install phrour-repograph
 python3 -m pip install --user phrour-repograph
