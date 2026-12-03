@@ -1,7 +1,7 @@
 """Every `impact --record` output must validate against Security Evidence Format 1.0.
 
-The schema is vendored at `vendor/sef` (submodule), so this runs offline on every CI leg and
-needs no environment variable. A record that breaks the schema fails here, not at a reader.
+The schema is vendored at `vendor/sef` (see `vendor/sef/PROVENANCE.md`), so this runs
+offline on every CI leg and needs no environment variable. A record that breaks the schema fails here, not at a reader.
 """
 
 from __future__ import annotations
@@ -25,8 +25,8 @@ pytest.importorskip("jsonschema", reason="jsonschema is a test dependency (see C
 
 if not SCHEMA_PATH.exists():  # pragma: no cover - developer setup error
     pytest.fail(
-        "vendor/sef is empty: run `git submodule update --init` to check out the "
-        "Security Evidence Format schema before running the test suite",
+        "vendor/sef is missing files: restore the vendored schema per "
+        "vendor/sef/PROVENANCE.md before running the test suite",
         pytrace=False,
     )
 

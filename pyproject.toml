@@ -49,7 +49,7 @@ testpaths = ["tests"]
 addopts = "-q"
 
 [tool.ruff]
-# vendor/ is third-party code (git submodule), not ours; it is never linted here.
+# vendor/ is third-party content (vendored schema, see vendor/sef/PROVENANCE.md).
 exclude = ["vendor"]
 
 [tool.ruff.lint]
