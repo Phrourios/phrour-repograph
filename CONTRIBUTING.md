@@ -50,3 +50,11 @@ exploitability. If two rows could own a feature, fix the table first, with a dat
 Imperative subject under 72 characters; the body explains why. No `Co-Authored-By`, no
 "Generated with", no tool attribution anywhere. Open an issue with the question and the check
 you will add.
+
+## Licence and contributions
+
+This project is proprietary: all rights reserved, Soteria Solutions LLC (see `LICENSE`).
+Contributions are welcome by pull request, but the repository is not under an inbound-equals-
+outbound licence: contributing does not grant the public any rights to your code, and merged
+contributions are redistributed under the project licence only. Before your first merged
+contribution, sign the contributor licence agreement - ask for it at contact@phrourios.com.

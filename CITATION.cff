@@ -7,7 +7,7 @@ authors:
   - family-names: Tindall
     given-names: T.
     alias: T-Crypt
-license: Apache-2.0
-repository-code: "https://github.com/Phrourios/PhrourRepograph"
+license-other: LicenseRef-Proprietary
+repository-code: "https://github.com/Phrourios/phrour-repograph"
 version: 0.1.0
-date-released: 2026-11-29
+date-released: 2026-12-03

@@ -14,6 +14,8 @@ old default path are not migrated: run `phrour-repograph index .` again.
 
 ### Added
 
+- Licence: all rights reserved, Soteria Solutions LLC (decision D-063, 2026-12-03);
+  see `LICENSE` and `CONTRIBUTING.md`.
 - A persistent cybersecurity graph of code and infrastructure in one SQLite file, with
   deterministic queries: `init`, `index` (with `--workspace`, `--repo`, `--force`,
   `SOURCE_DATE_EPOCH` for reproducible exports), `search` (FTS5), `query`, `trace`, `paths`,
