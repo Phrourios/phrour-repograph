@@ -294,16 +294,41 @@ class Graph:
         row = self.conn.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
         return row["value"] if row else None
 
+    def repo_roots(self, repo: str) -> list[str]:
+        """Working-tree paths this repository key has been indexed from, in first-seen order."""
+        raw = self.meta_value(f"repo_roots:{repo}")
+        if not raw:
+            return []
+        try:
+            value = json.loads(raw)
+        except json.JSONDecodeError:
+            return []
+        return [str(item) for item in value] if isinstance(value, list) else []
+
+    def add_repo_root(self, repo: str, root: str) -> None:
+        roots = self.repo_roots(repo)
+        if root not in roots:
+            roots.append(root)
+            self.conn.execute(
+                "INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)",
+                (f"repo_roots:{repo}", json.dumps(roots)),
+            )
+
     def close(self) -> None:
         self.conn.close()
 
     # -- writes -----------------------------------------------------------------
 
     def upsert_node(self, node: Node) -> None:
+        # A node that names the file defining it (has a path) beats a shared stub that
+        # only references the key, whatever order the files index in. Without this a
+        # manifest stub (source "referenced") could overwrite the compose or Kubernetes
+        # service node that carries the real attrs.
         self.conn.execute(
             "INSERT INTO nodes(key, kind, name, repo, path, line, attrs) VALUES(?,?,?,?,?,?,?) "
             "ON CONFLICT(key) DO UPDATE SET kind=excluded.kind, name=excluded.name, "
-            "repo=excluded.repo, path=excluded.path, line=excluded.line, attrs=excluded.attrs",
+            "repo=excluded.repo, path=excluded.path, line=excluded.line, attrs=excluded.attrs "
+            "WHERE nodes.path IS NULL OR excluded.path IS NOT NULL",
             (
                 node.key,
                 node.kind,

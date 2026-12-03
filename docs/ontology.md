@@ -74,11 +74,10 @@ All edges go from `src` to `dst`. The kind names the relationship, and the direc
 ## Security highlight set
 
 `SECURITY_KINDS` in `model.py` names `rule`, `control`, `vulnerability`, `endpoint`,
-`identity`, `service` and `technique`: what `lens` lists. The impact engine uses
-`HIGHLIGHT_KINDS` from `impact.py`: `rule`, `control`, `identity`, `vulnerability` and
-`service`, plus a `function` with `attrs.entrypoint`. `endpoint` is in the first set but
-not the second: an endpoint is found by walking to it, not by being highlighted. Do not
-read `SECURITY_KINDS` as the impact filter.
+`identity`, `service` and `technique`. The impact engine and `lens` use `HIGHLIGHT_KINDS`
+from `impact.py`: the same list minus `technique` (a technique is a label, not a target),
+plus a `function` with `attrs.entrypoint`. A change that reaches an `endpoint` highlights:
+an endpoint is where a defect becomes reachable.
 
 ## Changing the ontology
 

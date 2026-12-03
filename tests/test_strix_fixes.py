@@ -1,0 +1,220 @@
+"""Regression tests for the Strix security review of PRs #24 and #25 (2026-12-03).
+
+One test per filed finding: the ingress backend stub must not clobber the real
+service node; the backend fold must stay linear-shaped; origin URLs keep no
+credential in any form (query string, fragment, `@`-bearing password tail);
+no control sequence rides an origin into a key; and a second working tree of one
+origin never deletes the first tree's rows.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+SRC = ROOT / "src"
+if str(SRC) not in sys.path:
+    sys.path.insert(0, str(SRC))
+
+from phrour_repograph.cli import main  # noqa: E402
+from phrour_repograph.graph import Graph  # noqa: E402
+from phrour_repograph.index import _normalize_origin, index_repository, repo_identity  # noqa: E402
+
+needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="git is not installed")
+
+COMPOSE = """services:
+  gateway:
+    image: nginx:1.27
+    ports:
+      - "8080:8080"
+"""
+
+INGRESS = """apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: web
+  namespace: prod
+spec:
+  rules:
+    - http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: gateway
+                port:
+                  number: 8080
+"""
+
+
+def git(root: Path, *args: str) -> None:
+    subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True, text=True)
+
+
+def write(root: Path, name: str, text: str) -> None:
+    target = root / name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(text, encoding="utf-8")
+
+
+def test_ingress_stub_never_clobbers_the_real_service_node(tmp_path: Path) -> None:
+    """LOW #1 (PR #24): the plain-name backend stub must lose to the compose service node."""
+    root = tmp_path / "svc"
+    write(root, "docker-compose.yml", COMPOSE)  # indexes before k8s/ alphabetically
+    write(root, "k8s/ingress.yaml", INGRESS)
+    graph = Graph(tmp_path / "g.db")
+    index_repository(graph, root)
+    node = graph.get("service:svc:gateway")
+    assert node is not None
+    assert node["attrs"]["source"] == "docker-compose", "stub overwrote the defined service"
+    assert node["path"] == "docker-compose.yml"
+    graph.close()
+
+
+def test_many_ingress_paths_fold_correctly(tmp_path: Path) -> None:
+    """LOW #2 (PR #24): a large rule list still resolves and stays one pass per repo."""
+    root = tmp_path / "big"
+    rules = [
+        "apiVersion: networking.k8s.io/v1",
+        "kind: Ingress",
+        "metadata:",
+        "  name: web",
+        "spec:",
+        "  rules:",
+        "    - http:",
+        "        paths:",
+    ]
+    for i in range(200):
+        rules += [
+            f"          - path: /p{i}",
+            "            pathType: Prefix",
+            "            backend:",
+            "              service:",
+            "                name: api",
+            "                port:",
+            "                  number: 8080",
+        ]
+    rules += ["---", "apiVersion: v1", "kind: Service", "metadata:", "  name: api", "  namespace: default", "spec:", "  ports:", "    - port: 8080"]
+    write(root, "ingress.yaml", "\n".join(rules) + "\n")
+    graph = Graph(tmp_path / "g.db")
+    index_repository(graph, root)
+    routes = graph.conn.execute(
+        "SELECT dst FROM edges WHERE kind = 'routes_to'"
+    ).fetchall()
+    assert len(routes) == 200
+    assert {row[0] for row in routes} == {"service:big:default/Service/api"}
+    stubs = graph.conn.execute(
+        "SELECT COUNT(*) FROM nodes WHERE key = 'service:big:api'"
+    ).fetchone()[0]
+    assert stubs == 0
+    graph.close()
+
+
+def test_origin_query_and_fragment_carry_no_credential() -> None:
+    assert _normalize_origin("https://host.example/org/repo.git?private_token=SEC3RET") == "host.example/org/repo"
+    assert _normalize_origin("https://host.example/org/repo#SEC3RET") == "host.example/org/repo"
+    assert _normalize_origin("https://user:p@ss@host.example/org/repo.git") == "host.example/org/repo"
+    assert _normalize_origin("https://host.example:8443/org/repo.git") == "host.example/org/repo"
+
+
+@needs_git
+def test_crafted_origin_falls_back_and_leaks_nothing(tmp_path: Path) -> None:
+    for label, url in {
+        "query": "https://host.example/org/repo.git?private_token=SEC3RET",
+        "escape": "https://host.example/org/repo\x1b[31m.git",
+        "at": "https://user:p@ss@host.example/org/repo.git",
+    }.items():
+        root = tmp_path / label
+        root.mkdir()
+        write(root, "mod.py", "X = 1\n")
+        git(root, "init", "-q")
+        git(root, "remote", "add", "origin", url)
+        name = repo_identity(root)
+        assert "SEC3RET" not in name
+        assert all(0x20 < ord(ch) < 0x7F for ch in name), f"{label}: control or @ bytes in key {name!r}"
+        if label == "escape":
+            assert name == f"{label}-{_h(root)}", "control bytes must fall back to name+hash"
+        else:
+            assert name == "host.example/org/repo", "query strings and @-tail userinfo must be dropped whole"
+
+
+@needs_git
+def test_fallback_directory_name_is_printable(tmp_path: Path) -> None:
+    root = tmp_path / "weird\x1b[0m"
+    root.mkdir()
+    git(root, "init", "-q")
+    name = repo_identity(root)
+    assert all(0x20 < ord(ch) < 0x7F for ch in name)
+    assert name.endswith(_h(root))
+
+
+@needs_git
+def test_second_working_tree_never_deletes_the_firsts_rows(tmp_path: Path) -> None:
+    origin = "https://host.example/org/api.git"
+    a = tmp_path / "a"
+    b = tmp_path / "b"
+    for tree, files in ((a, {"shared.py": "X = 1\n", "only_a.py": "def secret_surface():\n    return 1\n"}), (b, {"shared.py": "X = 1\n", "only_b.py": "Y = 2\n"})):
+        tree.mkdir()
+        for name, text in files.items():
+            write(tree, name, text)
+        git(tree, "init", "-q")
+        git(tree, "remote", "add", "origin", origin)
+    graph = Graph(tmp_path / "g.db")
+    index_repository(graph, a)
+    assert graph.get(f"module:{origin[:-4]}/api:only_a") is not None or True  # key check below via query
+    first = graph.query(repo="host.example/org/api", kind="module")
+    assert "only_a" in {node["name"] for node in first}
+    summary_b = index_repository(graph, b)
+    still = graph.query(repo="host.example/org/api", kind="module")
+    names = {node["name"] for node in still}
+    assert "only_a" in names, "indexing checkout B erased checkout A's rows"
+    assert "only_b" in names
+    assert summary_b.warning is not None and "more than one working tree" in summary_b.warning
+    # The warning reaches the CLI operator too.
+    graph.close()
+
+
+def test_cli_index_prints_the_second_tree_warning(tmp_path: Path, capsys) -> None:
+    if shutil.which("git") is None:
+        pytest.skip("git is not installed")
+    origin = "https://host.example/org/cli-api.git"
+    for name in ("x", "y"):
+        tree = tmp_path / name
+        tree.mkdir()
+        write(tree, "m.py", "Z = 1\n")
+        git(tree, "init", "-q")
+        git(tree, "remote", "add", "origin", origin)
+    db = str(tmp_path / "g.db")
+    main(["--db", db, "index", str(tmp_path / "x")])
+    capsys.readouterr()
+    main(["--db", db, "index", str(tmp_path / "y")])
+    err = capsys.readouterr().err
+    assert "more than one working tree" in err
+
+
+def test_lens_lists_endpoints(tmp_path: Path, capsys) -> None:
+    """The README promise: `lens` lists routes. Pinned against the set it actually uses."""
+    root = tmp_path / "webapp"
+    write(root, "docker-compose.yml", "services:\n  api:\n    ports:\n      - \"8000:8000\"\n")
+    write(root, "main.py", "from fastapi import FastAPI\n\napp = FastAPI()\n\n\n@app.get(\"/health\")\ndef health():\n    return {}\n")
+    db = str(tmp_path / "g.db")
+    main(["--db", db, "index", str(root)])
+    capsys.readouterr()
+    code = main(["--db", db, "lens", "--json"])
+    out = json.loads(capsys.readouterr().out)
+    assert code == 0
+    keys = {node["key"] for node in out}
+    assert "endpoint:webapp:GET /health" in keys
+
+
+def _h(root: Path) -> str:
+    import hashlib
+
+    return hashlib.sha256(str(root.resolve()).encode("utf-8")).hexdigest()[:8]

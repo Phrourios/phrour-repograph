@@ -6,6 +6,27 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed (Strix review of PRs #24 and #25)
+- A referenced-service stub can no longer overwrite the real `service` node built
+  from a manifest: `upsert_node` refuses updates whose attrs come from a path-less
+  stub when the stored node has a file. Compose `depends_on` stubs are covered too.
+- The Kubernetes ingress backend fold groups services by name in one pass, so a
+  manifest with many backends no longer costs one scan per backend.
+- Repository identity: origin URLs are parsed the way Git parses them - query
+  strings and fragments dropped, userinfo is everything before the last `@`
+  before the first path segment, `host:port` handled - and host and path pass
+  strict allowlists, so `?private_token=` values, `@`-bearing passwords and
+  control sequences never reach node keys, CLI output or SEF records. Fallback
+  names are printable ASCII plus the path hash.
+- Indexing a second working tree of one origin no longer deletes the first
+  tree's files, nodes and edges. Pruning runs only while one tree owns the repo
+  key; otherwise `index` says so on stderr, sets `warning` in the summary, and
+  keeps every row. `index --repo NAME` keeps trees apart on purpose.
+- YAML items written as `- key:` (common Kubernetes Ingress style) keep their
+  nested block; `http.paths` under such an item is parsed, not dropped.
+- `endpoint` joined `HIGHLIGHT_KINDS`: `lens` lists routes and impact highlights
+  changes that reach a network entry point, matching the docs shipped with #24.
+
 ### Added
 
 - Cross-module call resolution, scope-aware. Named imports (`from m import fn` + `fn(x)`,

@@ -200,6 +200,8 @@ def _cmd_index(args) -> int:
             f"indexed {data['indexed']} of {data['files']} files in {data['repo']} "
             f"({data['unchanged']} unchanged, {data['nodes']} nodes, {data['edges']} edges)"
         )
+        if data.get("warning"):
+            print(f"warning: {data['warning']}", file=sys.stderr)
         if data["failed"]:
             print(
                 f"warning: {data['failed']} file(s) failed to parse; add --verbose for the list",
