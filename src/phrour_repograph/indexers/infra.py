@@ -93,6 +93,86 @@ def index(path: Path, context: Context, relative: str) -> tuple[list[Node], list
     return _index_kubernetes(text, context, relative)
 
 
+def _ingress_endpoints(collector: "_Collector", context: Context, relative: str, start_line: int, spec: dict) -> None:
+    """Turn Ingress rules into endpoint nodes routed to their backend service (WEB-K8S-1).
+
+    A rule path is a literal network entry point, so the node is observed data; which
+    Service answers it is written in the manifest too. The backend is named plainly
+    (`gateway`) while the Kubernetes indexer keys Services by `namespace/Service/name`, so
+    the edge points at the plain key and `index.py` folds the stub onto the real node when
+    exactly one matches.
+    """
+    for rule in _as_list(spec.get("rules")):
+        if not isinstance(rule, dict):
+            continue
+        http = rule.get("http")
+        if not isinstance(http, dict):
+            continue
+        host = rule.get("host")
+        for entry in _as_list(http.get("paths")):
+            if not isinstance(entry, dict):
+                continue
+            path = entry.get("path")
+            if not isinstance(path, str) or not path.strip():
+                continue
+            backend = entry.get("backend")
+            backend = backend if isinstance(backend, dict) else {}
+            service = backend.get("service")
+            service = service if isinstance(service, dict) else {}
+            name = service.get("name") or backend.get("serviceName") or entry.get("serviceName")
+            if not isinstance(name, str) or not name.strip():
+                continue
+            name = name.strip()
+            attrs: dict = {"method": "ANY", "path": path, "framework": "k8s-ingress", "recipe": "WEB-K8S-1"}
+            path_type = entry.get("pathType")
+            if isinstance(path_type, str):
+                attrs["path_type"] = path_type
+            if isinstance(host, str):
+                attrs["host"] = host
+            endpoint = f"endpoint:{context.repo}:ANY {path.strip()}"
+            collector.node(
+                Node(
+                    kind="endpoint",
+                    key=endpoint,
+                    name=f"ANY {path.strip()}",
+                    repo=context.repo,
+                    path=relative,
+                    line=start_line,
+                    attrs=attrs,
+                )
+            )
+            collector.edge(
+                Edge(
+                    src=f"file:{context.repo}:{relative}",
+                    dst=endpoint,
+                    kind="defines",
+                    path=relative,
+                    line=start_line,
+                    attrs={"recipe": "WEB-K8S-1"},
+                )
+            )
+            service_key = f"service:{context.repo}:{name}"
+            collector.node(
+                Node(
+                    kind="service",
+                    key=service_key,
+                    name=name,
+                    repo=context.repo,
+                    attrs={"source": "referenced"},
+                )
+            )
+            collector.edge(
+                Edge(
+                    src=endpoint,
+                    dst=service_key,
+                    kind="routes_to",
+                    path=relative,
+                    line=start_line,
+                    attrs={"recipe": "WEB-K8S-1"},
+                )
+            )
+
+
 # -- shared helpers -------------------------------------------------------------
 
 
@@ -766,6 +846,8 @@ def _index_kubernetes(text: str, context: Context, relative: str) -> tuple[list[
                         attrs={"manifest_kind": kind},
                     )
                 )
+            if kind == "Ingress":
+                _ingress_endpoints(collector, context, relative, start_line, spec)
         elif kind in WORKLOAD_KINDS:
             key = f"container:{context.repo}:{address}"
             containers = _containers(spec)

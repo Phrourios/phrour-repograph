@@ -43,6 +43,8 @@ them so an infra, rule, doc or identity indexer can land without a schema break.
 | `vulnerability` | A known flaw, advisory or CVE that affects something in the graph. Reserved. |
 | `control` | A security control, such as a boundary, a check or an auth gate. Reserved. |
 | `identity` | A user, role, service account or token subject. Reserved. |
+| `endpoint` | A network entry point: an HTTP route (`GET /health`), keyed `endpoint:<repo>:<METHOD> <path>`; stdlib handlers and Ingress paths key `*` or `ANY`. Used. |
+| `middleware` | Request handling that runs around a service's endpoints: `add_middleware`, `before_request`. Used. |
 | `device` | A physical or embedded device. Reserved. |
 | `firmware` | A firmware image or component. Reserved. |
 
@@ -59,20 +61,24 @@ All edges go from `src` to `dst`. The kind names the relationship, and the direc
 | `calls` | The source calls the target. Today it fires for a module-level name visible in the same module. Used. |
 | `references` | The source refers to the target without a resolved call. Python attributes through an import land here as inferred; a Markdown doc links another doc. Used. |
 | `tests` | The source test exercises the target module. Used. |
-| `exposes` | The source exposes the target, such as a service exposing a port. Reserved. |
+| `exposes` | The source exposes the target: a service exposing a port, or the app's endpoints (`WEB-SVC-1`). Used. |
 | `depends_on` | The source needs the target to work, where `imports` is the wrong word, such as an image depending on a base image. Reserved. |
 | `detects` | The source detection rule detects the target technique. Used. |
 | `documents` | The source doc names the target file. Used. |
 | `affects` | The source vulnerability or change affects the target. Reserved. |
 | `owns` | The source identity or process owns the target resource. Reserved. |
+| `handles` | The endpoint is answered by the target function: FastAPI and Flask decorators, `do_GET` and friends. Used. |
+| `sits_before` | The source runs ahead of the target's request handling: middleware before a service. Used. |
+| `routes_to` | Traffic on the source endpoint is routed to the target service: Kubernetes Ingress rules. Used. |
 
 ## Security highlight set
 
 `SECURITY_KINDS` in `model.py` names `rule`, `control`, `vulnerability`, `endpoint`,
-`identity` and `technique`. The impact engine uses `HIGHLIGHT_KINDS` from `impact.py`:
-`rule`, `control`, `identity`, `vulnerability` and `service`, plus a `function` with
-`attrs.entrypoint`. The two sets differ on `endpoint`, which is not a node kind yet. Do not read
-`SECURITY_KINDS` as the impact filter.
+`identity`, `service` and `technique`: what `lens` lists. The impact engine uses
+`HIGHLIGHT_KINDS` from `impact.py`: `rule`, `control`, `identity`, `vulnerability` and
+`service`, plus a `function` with `attrs.entrypoint`. `endpoint` is in the first set but
+not the second: an endpoint is found by walking to it, not by being highlighted. Do not
+read `SECURITY_KINDS` as the impact filter.
 
 ## Changing the ontology
 
