@@ -38,6 +38,13 @@ In scope: all code in this repository and its analysis path.
 - An MCP server that writes anything other than JSON-RPC to stdout, or accepts a message that
   makes it execute code.
 - A path traversal through a repo-relative path in `analyze_change` or `select_tests`.
+- Opening a database file written by anything other than this tool (injected triggers, views or
+  unknown tables) in a way that runs code, escalates writes, or bypasses `query_only` mode.
+- A secret-like file that slips past the name filter (`_secret_like`) and gets read, hashed or
+  printed - the filter failing open counts as often as it failing closed.
+- MCP-era confusion the server causes: answering a `2026-07-28` request with legacy semantics,
+  or reporting a wrong `supportedVersions` list in `server/discover`, so a client trusts the
+  wrong protocol.
 
 Out of scope: an impacted node a reviewer judges irrelevant; a dependency the static graph could
 not see (use the issue tracker); a repository you are not authorized to index.
