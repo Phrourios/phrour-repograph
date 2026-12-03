@@ -129,6 +129,7 @@ def build_parser() -> argparse.ArgumentParser:
     source.add_argument("--files", help="comma separated repo-relative paths")
     p_impact.add_argument("--depth", type=int, default=2)
     p_impact.add_argument("--min-confidence", type=_confidence, default=0.0, help="skip edges below this confidence")
+    p_impact.add_argument("--no-index", action="store_true", help="analyse the database as it is; write nothing")
     p_impact.add_argument("--json", action="store_true")
     p_impact.add_argument("--record", help="write a SEF record to this path")
 
@@ -391,7 +392,15 @@ def _cmd_impact(args) -> int:
 
     graph = Graph(args.db)
     try:
-        index_repository(graph, root)
+        if args.no_index:
+            known = graph.conn.execute(
+                "SELECT 1 FROM nodes WHERE kind = 'repository' AND name = ? LIMIT 1", (root.name,)
+            ).fetchone()
+            if known is None:
+                print(f"phrour-repograph: repository '{root.name}' is not in the database and "
+                      "--no-index does not index; the answer will be empty", file=sys.stderr)
+        else:
+            index_repository(graph, root)
         impact = analyze(graph, root.name, files, depth=args.depth, min_confidence=args.min_confidence)
         record = None
         if args.record:
