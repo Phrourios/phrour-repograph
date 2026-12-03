@@ -87,6 +87,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_query.add_argument("--limit", type=int, default=200)
     p_query.add_argument("--json", action="store_true")
 
+    p_search = sub.add_parser("search", help="full-text search over node name, path and attrs")
+    p_search.add_argument("text")
+    p_search.add_argument("--repo")
+    p_search.add_argument("--limit", type=int, default=50)
+    p_search.add_argument("--json", action="store_true")
+
     p_trace = sub.add_parser("trace", help="walk out from one node")
     p_trace.add_argument("key")
     p_trace.add_argument("--depth", type=int, default=2)
@@ -122,6 +128,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_export = sub.add_parser("export", help="export the graph as JSON")
     p_export.add_argument("--out")
+    p_export.add_argument("--bundle", help="write a portable single-file SQLite copy here")
     p_export.add_argument("--json", action="store_true")
 
     p_mcp = sub.add_parser("mcp", help="serve the graph over MCP on stdio")
@@ -264,6 +271,25 @@ def _cmd_query(args) -> int:
             print(_node_line(node))
         print(f"{len(nodes)} node(s). next: phrour-repograph --db {args.db} trace <key>")
     return 0
+
+
+def _cmd_search(args) -> int:
+    graph = Graph(args.db)
+    try:
+        try:
+            nodes = graph.search_text(args.text, repo=args.repo, limit=args.limit)
+        except RuntimeError as exc:
+            print(f"phrour-repograph: {exc}", file=sys.stderr)
+            return 2
+    finally:
+        graph.close()
+    if args.json:
+        _emit(nodes, True)
+    else:
+        for node in nodes:
+            print(_node_line(node))
+        print(f"{len(nodes)} node(s), best match first.")
+    return 0 if nodes else 1
 
 
 def _cmd_trace(args) -> int:
@@ -413,8 +439,17 @@ def _cmd_export(args) -> int:
     graph = Graph(args.db)
     try:
         data = graph.export()
+        bundle = None
+        if args.bundle:
+            try:
+                bundle = str(graph.vacuum_into(args.bundle))
+            except RuntimeError as exc:
+                print(f"phrour-repograph: {exc}", file=sys.stderr)
+                return 2
     finally:
         graph.close()
+    if bundle:
+        print(f"bundle: {bundle}")
     if args.out:
         target = Path(args.out)
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -446,6 +481,7 @@ COMMANDS = {
     "index": _cmd_index,
     "stats": _cmd_stats,
     "query": _cmd_query,
+    "search": _cmd_search,
     "trace": _cmd_trace,
     "paths": _cmd_paths,
     "impact": _cmd_impact,

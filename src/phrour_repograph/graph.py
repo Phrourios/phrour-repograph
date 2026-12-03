@@ -1,19 +1,48 @@
-"""SQLite graph store. One file, no server, deterministic queries."""
+"""SQLite graph store. One file, no server, deterministic queries.
+
+Hardening rules this module enforces:
+
+- Core tables are `STRICT` and the file carries `PRAGMA user_version`, mapped 1:1 to
+  `ONTOLOGY_VERSION`. A store written by a newer or older tool is refused with rebuild
+  instructions instead of being silently upgraded or half-read.
+- A database opened as untrusted (exported files, anything not written by this process) goes
+  through `Graph.open_readonly`: read-only URI, `query_only`, and every object in
+  `sqlite_master` must match the allowlist. Triggers, views and unknown tables fail closed.
+- WAL is used on local filesystems and dropped to `DELETE` on network mounts, where WAL's
+  shared memory is unsafe. `VACUUM INTO` writes portable single-file copies.
+"""
 
 from __future__ import annotations
 
 import json
+import os
+import re
 import sqlite3
 from pathlib import Path
 from typing import Iterable
 
+from . import __version__
 from .model import ONTOLOGY_VERSION, Edge, Node
 
-SCHEMA = """
+# PRAGMA user_version is mapped 1:1 to the ontology version: "0.1" -> 1.
+CURRENT_SCHEMA_VERSION = 1
+
+_REBUILD_HINT = "this index is disposable; delete the file and run: phrour-repograph index ."
+
+
+class StoreVersionError(RuntimeError):
+    """The store was written by another tool version. Refused, never auto-migrated."""
+
+
+class UntrustedDatabaseError(ValueError):
+    """A database opened for reading holds objects outside the schema allowlist."""
+
+
+SCHEMA_CORE = """
 CREATE TABLE IF NOT EXISTS meta (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
-);
+) STRICT;
 CREATE TABLE IF NOT EXISTS nodes (
     key TEXT PRIMARY KEY,
     kind TEXT NOT NULL,
@@ -22,7 +51,7 @@ CREATE TABLE IF NOT EXISTS nodes (
     path TEXT,
     line INTEGER,
     attrs TEXT NOT NULL DEFAULT '{}'
-);
+) STRICT;
 CREATE TABLE IF NOT EXISTS edges (
     src TEXT NOT NULL,
     dst TEXT NOT NULL,
@@ -33,7 +62,7 @@ CREATE TABLE IF NOT EXISTS edges (
     line INTEGER,
     attrs TEXT NOT NULL DEFAULT '{}',
     PRIMARY KEY (src, dst, kind)
-);
+) STRICT;
 CREATE TABLE IF NOT EXISTS files (
     repo TEXT NOT NULL,
     path TEXT NOT NULL,
@@ -42,12 +71,100 @@ CREATE TABLE IF NOT EXISTS files (
     indexer TEXT NOT NULL,
     indexed_at TEXT NOT NULL,
     PRIMARY KEY (repo, path)
-);
+) STRICT;
 CREATE INDEX IF NOT EXISTS nodes_kind ON nodes(kind);
 CREATE INDEX IF NOT EXISTS nodes_path ON nodes(repo, path);
 CREATE INDEX IF NOT EXISTS edges_src ON edges(src);
 CREATE INDEX IF NOT EXISTS edges_dst ON edges(dst);
 """
+
+SCHEMA_FTS = """
+CREATE VIRTUAL TABLE IF NOT EXISTS nodes_fts USING fts5(
+    name, path, attrs,
+    content='nodes', content_rowid='rowid',
+    tokenize='unicode61 remove_diacritics 2'
+);
+CREATE TRIGGER IF NOT EXISTS nodes_fts_ai AFTER INSERT ON nodes BEGIN
+    INSERT INTO nodes_fts(rowid, name, path, attrs)
+    VALUES (new.rowid, new.name, new.path, new.attrs);
+END;
+CREATE TRIGGER IF NOT EXISTS nodes_fts_ad AFTER DELETE ON nodes BEGIN
+    INSERT INTO nodes_fts(nodes_fts, rowid, name, path, attrs)
+    VALUES ('delete', old.rowid, old.name, old.path, old.attrs);
+END;
+CREATE TRIGGER IF NOT EXISTS nodes_fts_au AFTER UPDATE ON nodes BEGIN
+    INSERT INTO nodes_fts(nodes_fts, rowid, name, path, attrs)
+    VALUES ('delete', old.rowid, old.name, old.path, old.attrs);
+    INSERT INTO nodes_fts(rowid, name, path, attrs)
+    VALUES (new.rowid, new.name, new.path, new.attrs);
+END;
+"""
+
+# sqlite_master objects a legitimate store may contain. Anything else is hostile or foreign.
+_ALLOWED_TABLES = {"meta", "nodes", "edges", "files", "nodes_fts"}
+_ALLOWED_TABLE_PREFIXES = ("nodes_fts_",)  # FTS5 shadow tables: _config, _data, _docsize, _idx
+_ALLOWED_TRIGGERS = {"nodes_fts_ai", "nodes_fts_ad", "nodes_fts_au"}
+_ALLOWED_INDEXES_PREFIXES = ("sqlite_autoindex_",)
+_ALLOWED_INDEXES = {"nodes_kind", "nodes_path", "edges_src", "edges_dst"}
+
+_NETWORK_FS_TYPES = {
+    "nfs", "nfs4", "cifs", "smb", "smb2", "smb3", "smbfs", "fuse.smbfs",
+    "glusterfs", "sshfs", "9p", "vboxsf", "ncpfs", "afs", "ceph", "lustre",
+}
+
+
+def _is_network_fs(path: Path) -> bool:
+    """True when `path` lives on a known network filesystem (Linux; False elsewhere)."""
+    try:
+        resolved = path.resolve()
+    except OSError:
+        return False
+    best_mount = ""
+    best_type = ""
+    try:
+        with open("/proc/mounts", encoding="utf-8") as handle:
+            for line in handle:
+                parts = line.split()
+                if len(parts) < 3:
+                    continue
+                mount, fstype = parts[1], parts[2]
+                if str(resolved) == mount or str(resolved).startswith(mount.rstrip("/") + "/"):
+                    if len(mount) > len(best_mount):
+                        best_mount, best_type = mount, fstype
+    except OSError:
+        return False
+    return best_type in _NETWORK_FS_TYPES
+
+
+def _journal_mode(path: Path) -> str:
+    return "DELETE" if _is_network_fs(path) else "WAL"
+
+
+def _has_fts5() -> bool:
+    probe = sqlite3.connect(":memory:")
+    try:
+        probe.execute("CREATE VIRTUAL TABLE t USING fts5(x)")
+        return True
+    except sqlite3.OperationalError:
+        return False
+    finally:
+        probe.close()
+
+
+def _check_user_version(conn: sqlite3.Connection) -> None:
+    stored = conn.execute("PRAGMA user_version").fetchone()[0]
+    legacy = conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='edges'").fetchone()
+    if stored == CURRENT_SCHEMA_VERSION:
+        return
+    if stored > CURRENT_SCHEMA_VERSION:
+        raise StoreVersionError(
+            f"graph store was written by a newer tool (schema version {stored}, "
+            f"this tool knows {CURRENT_SCHEMA_VERSION}). {_REBUILD_HINT}"
+        )
+    if legacy:
+        raise StoreVersionError(
+            f"graph store has an unversioned pre-0.1 schema. {_REBUILD_HINT}"
+        )
 
 
 class Graph:
@@ -56,12 +173,52 @@ class Graph:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.conn = sqlite3.connect(self.path)
         self.conn.row_factory = sqlite3.Row
-        self.conn.execute("PRAGMA journal_mode=WAL")
-        self.conn.executescript(SCHEMA)
+        self.conn.execute(f"PRAGMA journal_mode={_journal_mode(self.path)}")
+        self.conn.execute("PRAGMA busy_timeout=5000")
+        _check_user_version(self.conn)
+        self.conn.executescript(SCHEMA_CORE)
+        self.fts_enabled = _has_fts5()
+        if self.fts_enabled:
+            self.conn.executescript(SCHEMA_FTS)
+        self.conn.execute("PRAGMA user_version = %d" % CURRENT_SCHEMA_VERSION)
         self.conn.execute(
             "INSERT OR REPLACE INTO meta(key, value) VALUES('ontology', ?)", (ONTOLOGY_VERSION,)
         )
+        self.conn.execute(
+            "INSERT OR REPLACE INTO meta(key, value) VALUES('tool_version', ?)", (__version__,)
+        )
         self.conn.commit()
+
+    @classmethod
+    def open_readonly(cls, path: str | Path, *, verify: bool = True) -> "Graph":
+        """Open an untrusted store: read-only, query-only, schema allowlist checked.
+
+        Use this for any database file the user did not just index in this same command:
+        exports, downloads, another machine's file.
+        """
+        target = Path(path)
+        if not target.exists():
+            raise FileNotFoundError(f"no such database: {target}")
+        graph = cls.__new__(cls)
+        graph.path = target
+        graph.conn = sqlite3.connect(target.resolve().as_uri() + "?mode=ro", uri=True)
+        graph.conn.row_factory = sqlite3.Row
+        graph.conn.execute("PRAGMA query_only = ON")
+        graph.conn.execute("PRAGMA busy_timeout=5000")
+        names = {
+            (row["type"], row["name"])
+            for row in graph.conn.execute(
+                "SELECT type, name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'"
+            )
+        }
+        if verify:
+            _verify_objects(graph.conn, target)
+        graph.fts_enabled = any(name == "nodes_fts" for _, name in names)
+        return graph
+
+    def meta_value(self, key: str) -> str | None:
+        row = self.conn.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
+        return row["value"] if row else None
 
     def close(self) -> None:
         self.conn.close()
@@ -170,6 +327,20 @@ class Graph:
             self._prune()
         return self.conn.total_changes - before
 
+    def vacuum_into(self, target: str | Path) -> Path:
+        """Write a compacted, single-file copy that carries no WAL files."""
+        destination = Path(target)
+        if destination.parent and not destination.parent.exists():
+            destination.parent.mkdir(parents=True, exist_ok=True)
+        if self.conn.in_transaction:
+            self.conn.commit()
+        quoted = str(destination).replace("'", "''")
+        try:
+            self.conn.executescript(f"VACUUM INTO '{quoted}'")
+        except sqlite3.Error as error:
+            raise RuntimeError(f"VACUUM INTO {destination} failed: {error}") from error
+        return destination
+
     # -- reads ------------------------------------------------------------------
 
     def file_record(self, repo: str, path: str) -> dict | None:
@@ -211,6 +382,30 @@ class Graph:
         where = " WHERE " + " AND ".join(clauses) if clauses else ""
         rows = self.conn.execute(
             f"SELECT * FROM nodes{where} ORDER BY kind, name, key LIMIT ?",
+            (*values, limit),
+        ).fetchall()
+        return [_node_row(row) for row in rows]
+
+    def search_text(self, text: str, repo: str | None = None, limit: int = 50) -> list[dict]:
+        """Full-text search over node name, path and attrs, best match first.
+
+        Tokens are quoted before reaching FTS5, so a query cannot change the query grammar.
+        Ordering is bm25 then key: the same store and query always give the same order.
+        """
+        if not self.fts_enabled:
+            raise RuntimeError("this SQLite build has no FTS5 module")
+        tokens = re.findall(r"[A-Za-z0-9_./:#-]+", text)
+        if not tokens:
+            return []
+        match = " ".join('"' + token.replace('"', '""') + '"' for token in tokens)
+        clauses = ["nodes_fts MATCH ?"]
+        values: list[object] = [match]
+        if repo:
+            clauses.append("nodes.repo = ?")
+            values.append(repo)
+        rows = self.conn.execute(
+            "SELECT nodes.* FROM nodes_fts JOIN nodes ON nodes.rowid = nodes_fts.rowid "
+            f"WHERE {' AND '.join(clauses)} ORDER BY bm25(nodes_fts), nodes.key LIMIT ?",
             (*values, limit),
         ).fetchall()
         return [_node_row(row) for row in rows]
@@ -304,6 +499,25 @@ class Graph:
         nodes = [_node_row(row) for row in self.conn.execute("SELECT * FROM nodes ORDER BY key")]
         edges = [_edge_row(row) for row in self.conn.execute("SELECT * FROM edges ORDER BY src, dst, kind")]
         return {"ontology": ONTOLOGY_VERSION, "nodes": nodes, "edges": edges}
+
+
+def _verify_objects(conn: sqlite3.Connection, path: Path) -> None:
+    """Fail closed on any sqlite_master object outside the allowlist."""
+    for row in conn.execute(
+        "SELECT type, name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name"
+    ):
+        kind, name = row["type"], row["name"]
+        if kind == "table" and (name in _ALLOWED_TABLES or name.startswith(_ALLOWED_TABLE_PREFIXES)):
+            continue
+        if kind == "index" and (
+            name in _ALLOWED_INDEXES or name.startswith(_ALLOWED_INDEXES_PREFIXES)
+        ):
+            continue
+        if kind == "trigger" and name in _ALLOWED_TRIGGERS:
+            continue
+        raise UntrustedDatabaseError(
+            f"{path}: unexpected {kind} {name!r}; refusing to open this database"
+        )
 
 
 def _node_row(row: sqlite3.Row) -> dict:
