@@ -169,8 +169,25 @@ def index_repository(
     graph.upsert_node(repo_node)
 
     # Pass 2: hash, skip unchanged, index changed.
+    # Two distinct files can canonicalise onto one key: on POSIX a literal `a\b.py` sits next to
+    # `a/b.py`, and a precomposed name sits next to its decomposed twin. The second is refused
+    # with an error, never silently written over the first: a crafted repository must not be able
+    # to hide a file from the graph.
+    first_raw: dict[str, str] = {}
     for path in candidates:
-        relative = canonical_path(path.relative_to(root).as_posix())
+        raw_relative = path.relative_to(root).as_posix()
+        relative = canonical_path(raw_relative)
+        clash = first_raw.get(relative)
+        if clash is not None and clash != raw_relative:
+            summary.failed += 1
+            if len(summary.errors) < 100:
+                summary.errors.append(
+                    f"{raw_relative}: collision: {clash!r} and {raw_relative!r} "
+                    f"both canonicalise to {relative!r}; only the first is indexed"
+                )
+            seen.add(relative)
+            continue
+        first_raw[relative] = raw_relative
         seen.add(relative)
         size = path.stat().st_size
         if size > MAX_FILE_BYTES:
