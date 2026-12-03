@@ -8,11 +8,19 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
-- Cross-module call resolution. Named imports (`from m import fn` + `fn(x)`, `import m` +
-  `m.fn(x)` with a unique definition) and package re-export chains up to three hops now
-  produce symbol-level `calls` and `tests` edges at 0.95 minus 0.05 per hop, recipes
-  `PY-IMP-1`, `PY-ATT-1` and `TS-SYM-1`. Star imports and unresolvable names keep the old
-  module-granularity edges.
+- Cross-module call resolution, scope-aware. Named imports (`from m import fn` + `fn(x)`,
+  `import m` + `m.fn(x)` with a unique definition) and package re-export chains up to five
+  hops produce symbol-level `calls`, `references` and `tests` edges: 0.95 for a statically
+  bound use, 0.90 for a hopped or import-only one, recipes `PY-IMP-1`, `PY-ATT-1`, `PY-REF-1`,
+  `TS-SYM-1` and `TS-IMP-1`. Uses covered: calls, decorators, `match` class patterns,
+  f-string interiors and first-class references; a test that binds a symbol is pinned to it
+  even when the call sits in a fixture. Guards from the adversarial review (2026-12-03):
+  parameters and local assignments shadow outer bindings at the use site; function-local
+  imports bind only inside their function; `if TYPE_CHECKING:` blocks bind nothing; an alias
+  bound twice (try/except fallback) resolves through neither; PEP 695 type-alias bodies bind
+  nothing; a dotted module name claimed by two files resolves nothing. Star imports,
+  `getattr` and unresolvable names keep the old module-granularity edges. The extra analysis
+  measures +10% indexing overhead on the 1000-file bench, at budget.
 - `select-tests --min-confidence`: at 0.9 selection follows only statically-bound edges, so a
   changed unreferenced function no longer drags in tests that import a sibling symbol.
 

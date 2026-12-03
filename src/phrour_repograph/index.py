@@ -47,6 +47,9 @@ class Context:
     root: Path
     files: list[Path] = field(default_factory=list)
     module_keys: dict[str, str] = field(default_factory=dict)
+    # Dotted names two or more files claim (parallel src roots). Nothing resolves through
+    # them at symbol level: the graph cannot say which file `import x` really loads.
+    collisions: set[str] = field(default_factory=set)
 
 
 @dataclass
@@ -135,17 +138,20 @@ def canonical_path(path: str) -> str:
     return unicodedata.normalize("NFC", path.replace("\\", "/"))
 
 
-def _resolve_import_bindings(graph: Graph, repo: str) -> None:
-    """Turn literal import bindings into symbol-level `calls` and `tests` edges.
+def _resolve_import_bindings(graph: Graph, repo: str, collisions: set[str] = frozenset()) -> None:
+    """Turn literal import bindings into symbol-level `calls`, `references` and `tests` edges.
 
-    The Python indexer records what each import binds (`attrs.symbol`) and which names are
-    called (`attrs.call`). Once every file is indexed, the full symbol table is known, so
-    this pass materialises the precise edges: module -> symbol at 0.95 (the binding is
-    written literally; only the cross-module link is inferred). A name that is not defined
-    in the bound module is followed through at most three re-export hops (package facades),
-    losing 0.05 per hop and stopping below 0.8. A module defines a name once, so a symbol
-    target is never ambiguous; a name found nowhere gets no symbol edge at all, and the
-    conservative module-level edge stays.
+    The Python indexer records what each import binds (`attrs.symbol`) and where bound names
+    are used (`attrs.use`: call, decorator, match, first-class, test-binding). Once every
+    file is indexed, the full symbol table is known, so this pass materialises the precise
+    edges. Confidence is flat, per the 0.2.0 review: a statically bound use is 0.95; a use
+    that crosses a re-export chain or is import-only (a test binding, a first-class
+    reference) is 0.90. Both clear the 0.9 CI floor; anything weaker stays a candidate.
+    A name not defined in the bound module is followed through at most five re-export
+    hops. A module defines a name once, so a symbol target is never ambiguous; a name
+    found nowhere gets no symbol edge, and the conservative module-level edge stays.
+    Names that two files claim in one repo (`collisions`) never materialise: the graph
+    cannot say which file the import really loads.
 
     Materialised edges are derived data: every run deletes the repo's materialised edges
     and recomputes them, so a change to an unchanged importer still re-resolves.
@@ -154,7 +160,8 @@ def _resolve_import_bindings(graph: Graph, repo: str) -> None:
     with conn:
         conn.execute(
             "DELETE FROM edges WHERE dst IN (SELECT key FROM nodes WHERE repo=?) "
-            "AND json_extract(attrs, '$.recipe') IN ('PY-IMP-1', 'PY-ATT-1', 'TS-SYM-1')",
+            "AND json_extract(attrs, '$.recipe') IN "
+            "('PY-IMP-1', 'PY-ATT-1', 'PY-REF-1', 'TS-SYM-1', 'TS-IMP-1')",
             (repo,),
         )
         symbols: dict[tuple[str, str], str] = {}
@@ -170,46 +177,79 @@ def _resolve_import_bindings(graph: Graph, repo: str) -> None:
         candidates: list[tuple[str, str, dict, str | None, int | None]] = []
         rows = conn.execute(
             "SELECT src, dst, path, line, attrs FROM edges "
-            "WHERE kind = 'references' AND dst IN (SELECT key FROM nodes WHERE repo = ?) "
-            "AND (json_extract(attrs, '$.symbol') IS NOT NULL OR json_extract(attrs, '$.attribute') IS NOT NULL)",
+            "WHERE kind = 'references' AND dst IN (SELECT key FROM nodes WHERE repo = ?)",
             (repo,),
         )
         for src, dst, path, line, raw in rows:
             attrs = json.loads(raw)
-            name = attrs.get("symbol") or attrs.get("attribute")
-            if not name:
-                continue
-            if attrs.get("symbol"):
-                chains[(src, name)] = dst
-            if attrs.get("call"):
-                candidates.append((src, dst, attrs, path, line))
+            # Literal import bindings (`bindings`) feed the re-export chains; every recorded
+            # use (`cands`) is a candidate the symbol table can now make precise.
+            for entry in attrs.get("bindings", []):
+                bound = entry.get("symbol")
+                if bound:
+                    chains[(src, bound)] = dst
+            for entry in attrs.get("cands", []):
+                name = entry.get("symbol") or entry.get("attribute")
+                if name and entry.get("use"):
+                    candidates.append((src, dst, entry, path, line))
+
+        memo: dict[tuple[str, str], tuple[str, int] | None] = {}
+
+        def follow(module: str, name: str) -> tuple[str, int] | None:
+            """(module defining the name, hops) through binding chains, or None."""
+            walked: list[tuple[str, str]] = []
+            seen_modules = {module}
+            hops = 0
+            while (module, name) not in symbols:
+                if (module, name) in memo:
+                    cached = memo[(module, name)]
+                    if cached is None:
+                        memo.update({k: None for k in walked})
+                        return None
+                    module, extra = cached
+                    hops += extra
+                    break
+                step = chains.get((module, name))
+                if step is None or step in seen_modules or hops >= 5 or step in collisions:
+                    memo.update({k: None for k in walked})
+                    return None
+                seen_modules.add(step)
+                walked.append((module, name))
+                module, hops = step, hops + 1
+            memo.update({k: (module, hops - i) for i, k in enumerate(walked)})
+            return module, hops
+
         for src, base, attrs, path, line in candidates:
             name = attrs.get("symbol") or attrs.get("attribute")
-            module, hops, seen = base, 0, set()
-            while (module, name) not in symbols and hops < 3:
-                step = chains.get((module, name))
-                if step is None or step in seen:
-                    break
-                seen.add(step)
-                module, hops = step, hops + 1
+            if base in collisions or attrs.get("ambiguous"):
+                continue
+            resolved = follow(base, name)
+            if resolved is None:
+                continue
+            module, hops = resolved
             target = symbols.get((module, name))
             if target is None:
                 continue
-            confidence = round(0.95 - 0.05 * hops, 2)
-            if confidence < 0.8:
-                continue
+            use = attrs.get("use")
             is_test = src in test_keys
-            recipe = "TS-SYM-1" if is_test else ("PY-IMP-1" if attrs.get("symbol") else "PY-ATT-1")
+            if use == "test-binding":
+                recipe, kind, confidence = "TS-IMP-1", "tests", 0.90
+            elif use == "first-class":
+                recipe, kind, confidence = "PY-REF-1", "references", 0.90
+            else:
+                recipe = "TS-SYM-1" if is_test else ("PY-IMP-1" if attrs.get("symbol") else "PY-ATT-1")
+                kind = "tests" if is_test else "calls"
+                confidence = 0.95 if hops == 0 else 0.90
             graph.upsert_edge(
                 Edge(
                     src=src,
                     dst=target,
-                    kind="tests" if is_test else "calls",
+                    kind=kind,
                     provenance="inferred",
                     confidence=confidence,
                     path=path,
                     line=line,
-                    attrs={"recipe": recipe, "via": base, "name": name, "hops": hops},
+                    attrs={"recipe": recipe, "use": use, "via": base, "name": name, "hops": hops},
                 )
             )
 
@@ -241,6 +281,8 @@ def index_repository(
         candidates.append(path)
         dotted = _dotted(path, root)
         if dotted:
+            if dotted in context.module_keys:
+                context.collisions.add(dotted)
             context.module_keys[dotted] = f"module:{repo}:{dotted}"
 
     summary.files = len(candidates)
@@ -319,7 +361,7 @@ def index_repository(
 
     # Import bindings resolve only once the whole symbol table is in, and orphan edges can
     # exist while files are indexed in order; both resolve once at the end.
-    _resolve_import_bindings(graph, repo)
+    _resolve_import_bindings(graph, repo, {f"module:{repo}:{d}" for d in context.collisions})
     graph.prune()
     return summary
 
