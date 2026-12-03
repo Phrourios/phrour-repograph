@@ -18,7 +18,7 @@ if str(SRC) not in sys.path:
 from phrour_repograph import recipes  # noqa: E402
 from phrour_repograph.cli import main  # noqa: E402
 from phrour_repograph.graph import Graph  # noqa: E402
-from phrour_repograph.index import index_repository, index_workspace  # noqa: E402
+from phrour_repograph.index import index_repository, index_workspace, repo_identity  # noqa: E402
 
 SIGMA = """title: Suspicious PowerShell Download
 id: 8f2a1c1e-1111-4a2b-9c3d-000000000001
@@ -135,12 +135,13 @@ def test_workspace_indexes_nested_repositories_separately(tmp_path):
     (child / "pkg" / "mod.py").write_text(CORE, encoding="utf-8")
     graph = Graph(tmp_path / "ws.db")
     summaries = index_workspace(graph, root)
+    ws_name, child_name = repo_identity(root), repo_identity(child)
     by_repo = {item["repo"]: item for item in summaries}
-    assert set(by_repo) == {"ws", "child"}
-    assert by_repo["ws"]["files"] == 1
-    assert by_repo["child"]["files"] == 1
-    assert graph.query(kind="module", repo="ws") == []
-    assert [node["name"] for node in graph.query(kind="module", repo="child")] == ["pkg.mod"]
+    assert set(by_repo) == {ws_name, child_name}
+    assert by_repo[ws_name]["files"] == 1
+    assert by_repo[child_name]["files"] == 1
+    assert graph.query(kind="module", repo=ws_name) == []
+    assert [node["name"] for node in graph.query(kind="module", repo=child_name)] == ["pkg.mod"]
     graph.close()
 
 

@@ -23,6 +23,15 @@ All notable changes to this project are documented here. The format follows
   measures +10% indexing overhead on the 1000-file bench, at budget.
 - `select-tests --min-confidence`: at 0.9 selection follows only statically-bound edges, so a
   changed unreferenced function no longer drags in tests that import a sibling symbol.
+- Repository identity: the default repo key is the normalized `remote.origin.url`
+  (`github.com/org/repo`; ssh, https and scp forms agree, credentials never reach a key). A
+  git checkout without a usable remote gets directory name plus a short path hash; plain
+  directories keep the bare name; `--repo` still overrides. `impact`, `select-tests` and the
+  MCP `analyze_change` resolve the same identity, so CLI and MCP answers agree. `stats
+  --json` gains `repos`: every repository in the database with its node and file counts.
+- Store schema v2 (`PRAGMA user_version`, mapped to the ontology): stores written by 0.1.x
+  are refused by name with the rebuild hint instead of loading half-understood. One bump
+  covers the ontology 0.2 kinds and the identity change.
 - Web entry points as first-class nodes (ontology 0.2). FastAPI, Flask and stdlib
   `http.server` routes become `endpoint` nodes that `handles` the handler function; FastAPI
   and Flask middleware become `middleware` nodes; Kubernetes Ingress rules become `ANY` path
