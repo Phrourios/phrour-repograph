@@ -1,6 +1,6 @@
-# Contributing to CyberGraph
+# Contributing to PhrourRepograph
 
-CyberGraph is a Python 3.11 project with a `src/` layout and no runtime dependencies.
+PhrourRepograph is a Python 3.11 project with a `src/` layout and no runtime dependencies.
 
 ## Local setup
 
@@ -23,14 +23,14 @@ record; use it when a result leaves the project.
 
 ## Scope
 
-Read `../docs/boundaries.md` before you add a capability. CyberGraph owns the code and
+Read `../docs/boundaries.md` before you add a capability. PhrourRepograph owns the code and
 infrastructure graph, change impact and test selection. ExploitGraph owns reachability and
 exploitability. If two rows could own a feature, fix the table first, with a date.
 
 ## Code rules
 
 - Standard library only. Adding a runtime dependency needs a written reason in the pull request.
-- One indexer per source family, behind the contract in `src/cybergraph/indexers/__init__.py`:
+- One indexer per source family, behind the contract in `src/phrour-repograph/indexers/__init__.py`:
   `NAME`, `matches(path)`, `index(path, context, relative)`.
 - An ontology change is a schema change. Bump `ONTOLOGY_VERSION` in `model.py`, add the kind,
   add the test that proves a reader uses it, and update `docs/ontology.md` in the same change.

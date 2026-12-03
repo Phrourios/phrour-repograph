@@ -18,10 +18,10 @@ SRC = Path(__file__).resolve().parents[1] / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from cybergraph import __version__  # noqa: E402
-from cybergraph.graph import Graph  # noqa: E402
-from cybergraph.mcp import handle, main  # noqa: E402
-from cybergraph.model import Edge, Node  # noqa: E402
+from phrour_repograph import __version__  # noqa: E402
+from phrour_repograph.graph import Graph  # noqa: E402
+from phrour_repograph.mcp import handle, main  # noqa: E402
+from phrour_repograph.model import Edge, Node  # noqa: E402
 
 
 @pytest.fixture()
@@ -72,7 +72,7 @@ def test_initialize_handshake(demo):
     reply = call(graph, "initialize", {"protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "t"}})
     result = reply["result"]
     assert result["protocolVersion"] == "2024-11-05"
-    assert result["serverInfo"] == {"name": "cybergraph", "version": __version__}
+    assert result["serverInfo"] == {"name": "phrour-repograph", "version": __version__}
     assert "tools" in result["capabilities"]
 
 
@@ -196,7 +196,7 @@ def test_subprocess_handshake(tmp_path):
     ]
     script = (
         "import sys\n"
-        "from cybergraph.mcp import main\n"
+        "from phrour_repograph.mcp import main\n"
         "raise SystemExit(main(sys.argv[1:]))\n"
     )
     env = dict(os.environ)
@@ -212,7 +212,7 @@ def test_subprocess_handshake(tmp_path):
     assert proc.returncode == 0, proc.stderr
     replies = [json.loads(line) for line in proc.stdout.splitlines() if line.strip()]
     assert len(replies) == 4  # the notification got no reply
-    assert replies[0]["result"]["serverInfo"]["name"] == "cybergraph"
+    assert replies[0]["result"]["serverInfo"]["name"] == "phrour-repograph"
     assert len(replies[1]["result"]["tools"]) == 5
     assert json.loads(replies[2]["result"]["content"][0]["text"])["node"]["name"] == "y"
     assert replies[3]["error"]["code"] == -32601

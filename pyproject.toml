@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "cybergraph"
+name = "phrour-repograph"
 version = "0.1.0"
 description = "Persistent cybersecurity code and infrastructure graph with deterministic queries"
 readme = "README.md"
@@ -13,7 +13,7 @@ authors = [{ name = "Phrourios Security" }]
 dependencies = []
 
 [project.scripts]
-cybergraph = "cybergraph.cli:main"
+phrour-repograph = "phrour_repograph.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

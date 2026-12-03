@@ -1,4 +1,4 @@
-# Vision: CyberGraph
+# Vision: PhrourRepograph
 
 ## The gap
 
@@ -53,7 +53,7 @@ and the identity that calls it. Still SQLite, still no execution, still no model
 
 - Determinism: two index runs of the same tree produce byte-identical `export` output, because
   `export` carries nodes and edges only.
-- Impact precision: on a hand-labelled change set in this workspace, every node CyberGraph marks
+- Impact precision: on a hand-labelled change set in this workspace, every node PhrourRepograph marks
   as affected is one a reviewer agrees depends on the change. Any false affected node is a
   defect with a fixture.
 - Test selection recall: for each changed module with a test that imports it, `select-tests`

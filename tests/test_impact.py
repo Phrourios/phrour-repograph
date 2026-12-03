@@ -18,17 +18,17 @@ SRC = Path(__file__).resolve().parents[1] / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from cybergraph.graph import Graph  # noqa: E402
-from cybergraph.impact import (  # noqa: E402
+from phrour_repograph.graph import Graph  # noqa: E402
+from phrour_repograph.impact import (  # noqa: E402
     Impact,
     analyze,
     changed_files_from_git,
     is_security_highlight,
 )
-from cybergraph.index import index_repository  # noqa: E402
-from cybergraph.model import Edge, Node  # noqa: E402
-from cybergraph.report import build_record, dataset_sha256, write_record  # noqa: E402
-from cybergraph.select_tests import select  # noqa: E402
+from phrour_repograph.index import index_repository  # noqa: E402
+from phrour_repograph.model import Edge, Node  # noqa: E402
+from phrour_repograph.report import build_record, dataset_sha256, write_record  # noqa: E402
+from phrour_repograph.select_tests import select  # noqa: E402
 
 WORKSPACE = Path(__file__).resolve().parents[2]
 VALIDATOR = WORKSPACE / "security-evidence-schema" / "validators" / "validate.py"

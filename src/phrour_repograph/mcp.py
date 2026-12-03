@@ -1,4 +1,4 @@
-"""Minimal MCP stdio server for CyberGraph.
+"""Minimal MCP stdio server for PhrourRepograph.
 
 Newline-delimited JSON-RPC 2.0 on stdin and stdout. Diagnostics go to stderr only, because
 anything written to stdout that is not a JSON-RPC message breaks the client.
@@ -22,7 +22,7 @@ from .impact import Impact, analyze as analyze_impact, changed_files_from_git
 PROTOCOL_VERSION = "2024-11-05"
 # Revisions this server implements. The reply echoes the client version when it is here.
 SUPPORTED_PROTOCOLS = ("2024-11-05", "2025-03-26", "2025-06-18")
-SERVER_NAME = "cybergraph"
+SERVER_NAME = "phrour-repograph"
 
 # Methods that change state under the graph are not exposed. These kinds answer "what depends
 # on this" for a code change.
@@ -296,7 +296,7 @@ def handle(request: Any, graph: Graph) -> dict | None:
     except RpcError as error:
         return _failure(message_id, error.code, error.message)
     except Exception as error:  # never drop the connection on one bad call
-        print(f"cybergraph mcp: {error!r}", file=sys.stderr)
+        print(f"phrour-repograph mcp: {error!r}", file=sys.stderr)
         return _failure(message_id, -32603, "internal error")
 
 
@@ -339,8 +339,8 @@ def serve(db_path: str | Path | None = None, *, db: str | Path | None = None, st
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="python -m cybergraph.mcp",
-        description="CyberGraph MCP server over stdio. Speaks newline-delimited JSON-RPC 2.0.",
+        prog="python -m phrour_repograph.mcp",
+        description="PhrourRepograph MCP server over stdio. Speaks newline-delimited JSON-RPC 2.0.",
     )
     parser.add_argument("--db", required=True, help="path to the SQLite graph file")
     args = parser.parse_args(argv)

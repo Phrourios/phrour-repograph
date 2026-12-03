@@ -17,10 +17,10 @@ SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from cybergraph import recipes  # noqa: E402
-from cybergraph.cli import main  # noqa: E402
-from cybergraph.graph import Graph  # noqa: E402
-from cybergraph.index import index_repository, index_workspace  # noqa: E402
+from phrour_repograph import recipes  # noqa: E402
+from phrour_repograph.cli import main  # noqa: E402
+from phrour_repograph.graph import Graph  # noqa: E402
+from phrour_repograph.index import index_repository, index_workspace  # noqa: E402
 
 SIGMA = """title: Suspicious PowerShell Download
 id: 8f2a1c1e-1111-4a2b-9c3d-000000000001
