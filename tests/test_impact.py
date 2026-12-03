@@ -30,7 +30,7 @@ from phrour_repograph.model import Edge, Node  # noqa: E402
 from phrour_repograph.report import build_record, dataset_sha256, write_record  # noqa: E402
 from phrour_repograph.select_tests import select  # noqa: E402
 
-# The Security Evidence Format 1.0 validator, vendored at vendor/sef (submodule).
+# The Security Evidence Format 1.0 validator, vendored at vendor/sef (PROVENANCE.md).
 # It is stdlib-only, so this end-to-end check needs no extra packages.
 VALIDATOR = Path(__file__).resolve().parents[1] / "vendor" / "sef" / "validators" / "validate.py"
 
@@ -202,7 +202,7 @@ def test_subject_hash_covers_the_indexed_files(graph: Graph, repo: Path) -> None
 def test_record_validates_with_sef_validator(tmp_path: Path, graph: Graph, repo: Path) -> None:
     if not VALIDATOR.is_file():
         pytest.fail(
-            "vendor/sef is empty: run `git submodule update --init` before the test suite",
+            "vendor/sef is missing files: restore the vendored schema per vendor/sef/PROVENANCE.md",
             pytrace=False,
         )
     graph.upsert_node(
