@@ -8,7 +8,9 @@ Published 2026-12-03: `v0.1.0` on PyPI with PEP 740 attestations, then `v0.1.1` 
 `v0.1.3` the same day: reviewer-driven fixes (`README` correctness, `impact --no-index`,
 public-text cleanup, PyPI keywords and classifiers) and a `--version` fix so the reported
 version can no longer drift from the release. 121 tests, CI on ubuntu and windows for Python 3.11-3.14, bench and
-zizmor green. Remaining: the MCP registry listing.
+zizmor green. Listed on the official MCP Registry
+(`io.github.Phrourios/phrour-repograph`, published from CI over GitHub OIDC on every
+release tag).
 
 Everything below landed in 0.1.0:
 
