@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed (Strix review of PR #28, round 2)
+- One escape boundary for printed text: `model.printable()` backslash-escapes
+  control bytes and non-ASCII, and every raw CLI line (node listings, test
+  names and paths, parse errors, key echoes) passes through it. A crafted file
+  name like `evil\x1b[31mX.py` can no longer forge or rewrite tool output;
+  JSON emitters are already escaped by the encoder.
+- Replacing or removing one manifest no longer deletes another manifest's
+  edges that share a node: cleanup deletes edges created by the file being
+  replaced and keeps nodes any other file still declares. A compose base and
+  its override may both declare one service; each file's `exposes` ports now
+  survive the other's reindex.
+
 ### Fixed (Strix review of PRs #24 and #25)
 - A referenced-service stub can no longer overwrite the real `service` node built
   from a manifest: `upsert_node` refuses updates whose attrs come from a path-less

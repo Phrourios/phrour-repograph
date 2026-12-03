@@ -18,7 +18,7 @@ from pathlib import Path
 
 from .graph import Graph
 from .indexers import docs, infra, python_indexer, rules
-from .model import Edge, Node, repo_key
+from .model import Edge, Node, printable, repo_key
 from .modulemap import canonical_dotted
 
 SKIP_DIRS = {
@@ -85,8 +85,8 @@ class Summary:
 
 
 def _printable(text: str) -> str:
-    """Drop control bytes and non-ASCII: safe to print, safe to key with."""
-    return "".join(ch for ch in text if 0x20 < ord(ch) < 0x7F)
+    """Escape control bytes and non-ASCII: safe to print, cannot forge output."""
+    return printable(text)
 
 
 def _secret_like(path: Path) -> bool:

@@ -376,15 +376,18 @@ class Graph:
         edges of every other repository that uses the same relative path.
         """
         with self.conn:
-            own = [row[0] for row in self.conn.execute(
-                "SELECT key FROM nodes WHERE repo=? AND path=?", (repo, path)
-            )]
+            own = self._contributed_keys(repo, path)
             if own:
                 placeholders = ",".join("?" for _ in own)
+                # Delete only the edges this file created. A service key can be
+                # declared by two manifests (compose plus its override), and both
+                # write through the same node: deleting every edge the key owns
+                # would silently erase the other manifest's `exposes` ports.
                 self.conn.execute(
-                    f"DELETE FROM edges WHERE src IN ({placeholders})", own
+                    f"DELETE FROM edges WHERE src IN ({placeholders}) AND path IS ?",
+                    (*own, path),
                 )
-            self.conn.execute("DELETE FROM nodes WHERE repo=? AND path=?", (repo, path))
+            self._delete_own_nodes(repo, path)
             for node in nodes:
                 self.upsert_node(node)
             for edge in edges:
@@ -398,14 +401,41 @@ class Graph:
 
     def remove_file(self, repo: str, path: str) -> None:
         with self.conn:
-            own = [row[0] for row in self.conn.execute(
-                "SELECT key FROM nodes WHERE repo=? AND path=?", (repo, path)
-            )]
+            own = self._contributed_keys(repo, path)
             if own:
                 placeholders = ",".join("?" for _ in own)
-                self.conn.execute(f"DELETE FROM edges WHERE src IN ({placeholders})", own)
+                self.conn.execute(
+                    f"DELETE FROM edges WHERE src IN ({placeholders}) AND path IS ?",
+                    (*own, path),
+                )
             self.conn.execute("DELETE FROM files WHERE repo=? AND path=?", (repo, path))
-            self.conn.execute("DELETE FROM nodes WHERE repo=? AND path=?", (repo, path))
+            self._delete_own_nodes(repo, path)
+
+    def _contributed_keys(self, repo: str, path: str) -> list[str]:
+        """Keys this file's reindex owns the cleanup of: nodes it carries the path of,
+        plus anything it declares - a shared manifest node may have lost its path
+        column to another declaring file while both still contribute edges."""
+        rows = self.conn.execute(
+            "SELECT key FROM nodes WHERE repo=? AND path=?"
+            " UNION SELECT e.dst FROM edges e WHERE e.kind='defines' AND e.path=?"
+            "   AND e.dst IN (SELECT key FROM nodes WHERE repo=?)",
+            (repo, path, path, repo),
+        )
+        return [row[0] for row in rows]
+
+    def _delete_own_nodes(self, repo: str, path: str) -> None:
+        """Drop the nodes this file owned, unless another file declares them.
+
+        A manifest service node records one owning path, but a `defines` edge is
+        per declaring file: while any *other* file still declares the key, the
+        node and the edges of its other manifest must survive a replace.
+        """
+        self.conn.execute(
+            "DELETE FROM nodes WHERE repo=? AND path=? AND NOT EXISTS ("
+            "  SELECT 1 FROM edges e WHERE e.dst = nodes.key AND e.kind = 'defines' AND e.path IS NOT ?"
+            ")",
+            (repo, path, path),
+        )
 
     def _prune(self, path: str | None = None) -> None:
         if path is None:

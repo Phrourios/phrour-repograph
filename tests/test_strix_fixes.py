@@ -267,3 +267,58 @@ spec:
     endpoints = graph.query(repo="k8s2", kind="endpoint")
     assert endpoints, "catch-all - host: rule lost its endpoint"
     graph.close()
+
+
+def test_two_manifests_sharing_a_service_keep_both_manifests_edges(tmp_path: Path) -> None:
+    """Strix on #28 round 2: replacing one manifest must not erase the other's edges.
+
+    compose base plus override both declare `gateway`; the node carries one path,
+    so cleanup must follow the file that created each edge.
+    """
+    root = tmp_path / "shared"
+    write(root, "docker-compose.yml", """services:
+  gateway:
+    image: nginx:1.27
+    ports:
+      - "8081:8081"
+""")
+    write(root, "docker-compose.override.yml", """services:
+  gateway:
+    image: nginx:1.27
+    ports:
+      - "9000:9000"
+""")
+    graph = Graph(tmp_path / "g.db")
+    index_repository(graph, root)
+    def dst() -> set[str]:
+        return {row[0] for row in graph.conn.execute(
+            "SELECT dst FROM edges WHERE kind='exposes' AND src='service:shared:gateway'"
+        ).fetchall()}
+    assert dst() == {"port:shared:8081/tcp", "port:shared:9000/tcp"}, dst()
+    write(root, "docker-compose.override.yml", """services:
+  gateway:
+    image: nginx:1.27
+    ports:
+      - "9001:9001"
+""")
+    index_repository(graph, root)
+    assert dst() == {"port:shared:8081/tcp", "port:shared:9001/tcp"}, (
+        "replacing the override erased or orphaned the base manifest's port", dst()
+    )
+    assert graph.get("service:shared:gateway") is not None
+    graph.close()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="NTFS refuses an escape byte in a file name")
+def test_control_bytes_in_file_names_never_reach_the_terminal(tmp_path: Path, capsys) -> None:
+    """Strix on #28 round 2: a crafted file name must not forge CLI output."""
+    root = tmp_path / "forge"
+    write(root, "evil\x1b[31mX.py", "def boom():\n    return 1\n")
+    db = str(tmp_path / "g.db")
+    main(["--db", db, "index", str(root)])
+    capsys.readouterr()
+    code = main(["--db", db, "search", "boom"])
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "\x1b" not in out and "\x1b" not in capsys.readouterr().err
+    assert "evil\\x1b[31mX.py" in out, f"expected escaped name, got: {out!r}"

@@ -16,6 +16,7 @@ from . import __version__
 from .graph import Graph
 from .impact import HIGHLIGHT_KINDS, analyze, changed_files_from_git, is_security_highlight
 from .index import index_repository, index_workspace, iter_files, repo_identity, sha256_file
+from .model import printable
 from .recipes import detections, tests_for, uncovered
 from .report import build_record, write_record
 from .select_tests import select as select_tests
@@ -32,7 +33,7 @@ def _node_line(node: dict) -> str:
     where = node.get("path") or ""
     if node.get("line"):
         where = f"{where}:{node['line']}"
-    return f"{node['kind']:<12} {node['name']}  {where}".rstrip()
+    return f"{node['kind']:<12} {printable(str(node['name']))}  {printable(where)}".rstrip()
 
 
 def _split_paths(text: str | None) -> list[str]:
@@ -209,7 +210,7 @@ def _cmd_index(args) -> int:
             )
             if args.verbose:
                 for message in data["errors"]:
-                    print(f"  parse error: {message}", file=sys.stderr)
+                    print(f"  parse error: {printable(message)}", file=sys.stderr)
     print(f"next: phrour-repograph --db {args.db} stats")
     return 0
 
@@ -224,7 +225,7 @@ def _cmd_detections(args) -> int:
         _emit(data, True)
     else:
         if not data["known"]:
-            print(f"unknown technique: {data['technique']}")
+            print(f"unknown technique: {printable(str(data['technique']))}")
             print("next: phrour-repograph query --kind technique")
             return 1
         print(f"{len(data['rules'])} rule(s) detect {data['technique']}")
@@ -263,11 +264,11 @@ def _cmd_tests_for(args) -> int:
         _emit(data, True)
     else:
         if not data["known"]:
-            print(f"unknown key: {data['key']}")
+            print(f"unknown key: {printable(str(data['key']))}")
             return 1
-        print(f"{len(data['tests'])} test(s) reach {data['key']}")
+        print(f"{len(data['tests'])} test(s) reach {printable(str(data['key']))}")
         for test in data["tests"]:
-            print(f"  {test['name']}  {' -> '.join(test['via'])}")
+            print(f"  {printable(test['name'])}  {' -> '.join(printable(v) for v in test['via'])}")
     if not data["known"]:
         return 1
     return 0 if data["tests"] else 1
@@ -494,7 +495,7 @@ def _cmd_impact(args) -> int:
             flag = "SECURITY " if item.get("security") else ""
             print(f"{item['depth']}  {flag}{_node_line(item)}")
         for test in impact.tests:
-            print(f"test {test['name']}  {test.get('path')}")
+            print(f"test {printable(test['name'])}  {printable(test.get('path') or '')}")
         for unknown in impact.unknowns:
             print(f"unknown: {unknown}")
         if args.record:
