@@ -20,7 +20,7 @@ if str(SRC) not in sys.path:
 
 from phrour_repograph import __version__  # noqa: E402
 from phrour_repograph.graph import Graph  # noqa: E402
-from phrour_repograph.mcp import handle, main  # noqa: E402
+from phrour_repograph.mcp import handle  # noqa: E402
 from phrour_repograph.model import Edge, Node  # noqa: E402
 
 

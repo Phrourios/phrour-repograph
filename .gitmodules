@@ -1,0 +1,3 @@
+[submodule "vendor/sef"]
+	path = vendor/sef
+	url = https://github.com/Phrourios/security-evidence-schema
