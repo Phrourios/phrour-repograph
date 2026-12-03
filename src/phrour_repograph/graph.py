@@ -278,6 +278,7 @@ class Graph:
         graph.conn.row_factory = sqlite3.Row
         graph.conn.execute("PRAGMA query_only = ON")
         graph.conn.execute("PRAGMA busy_timeout=5000")
+        _check_user_version(graph.conn)
         names = {
             (row["type"], row["name"])
             for row in graph.conn.execute(
