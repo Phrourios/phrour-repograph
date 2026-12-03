@@ -430,17 +430,35 @@ class Graph:
         return [row[0] for row in rows]
 
     def _delete_own_nodes(self, repo: str, path: str) -> None:
-        """Drop the nodes this file owned, unless another file declares them.
+        """Drop the nodes this file owned, unless another file still needs them.
 
-        A manifest service node records one owning path, but a `defines` edge is
-        per declaring file: while any *other* file still declares the key, the
-        node and the edges of its other manifest must survive a replace.
+        A node records one owning path, but edges are per creating file: while any
+        *other* file declares the key - or merely targets it with `routes_to` or
+        `depends_on` - deleting the node would strand that file's live edge in the
+        next prune. Survivors re-point to a declaring file that still exists.
         """
         self.conn.execute(
             "DELETE FROM nodes WHERE repo=? AND path=? AND NOT EXISTS ("
-            "  SELECT 1 FROM edges e WHERE e.dst = nodes.key AND e.kind = 'defines' AND e.path IS NOT ?"
+            "  SELECT 1 FROM edges e WHERE e.dst = nodes.key AND e.path IS NOT ?"
             ")",
             (repo, path, path),
+        )
+        # Survivors must not cite the file that just went away: report the node from
+        # a file that still declares it, and fall back to a path-less stub - the same
+        # shape a fresh index gives a referenced-but-undefined service.
+        self.conn.execute(
+            "UPDATE nodes SET (path, line) = ("
+            "  SELECT e2.path, e2.line FROM edges e2"
+            "   WHERE e2.dst = nodes.key AND e2.kind = 'defines' AND e2.path <> ''"
+            "   ORDER BY e2.path LIMIT 1"
+            ") WHERE repo = ? AND path = ?"
+            "  AND EXISTS (SELECT 1 FROM edges e2 WHERE e2.dst = nodes.key"
+            "              AND e2.kind = 'defines' AND e2.path <> '')",
+            (repo, path),
+        )
+        self.conn.execute(
+            "UPDATE nodes SET path = '', line = NULL WHERE repo = ? AND path = ?",
+            (repo, path),
         )
 
     def _prune(self, path: str | None = None) -> None:

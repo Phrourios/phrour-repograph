@@ -437,3 +437,55 @@ def test_recorded_reproduction_command_is_shell_quoted(tmp_path: Path, capsys) -
     tokens = __import__("shlex").split(command)
     payload_tokens = [tok for tok in tokens if "x$(" in tok]
     assert payload_tokens == ["x$(id).py"], payload_tokens
+
+
+def test_referenced_service_survives_the_manifest_that_defined_it(tmp_path: Path) -> None:
+    """Strix on #28 round 5: deleting the manifest that defines a service must keep
+    the node while another file's `depends_on` still targets it, and a shared node
+    must re-point to a declaring file that still exists."""
+    root = tmp_path / "keep"
+    write(root, "docker-compose-base.yml", """services:
+  gateway:
+    image: nginx:1.27
+    ports:
+      - "8083:8083"
+""")
+    write(root, "docker-compose-app.yml", """services:
+  app:
+    image: ghcr.io/acme/app:1
+    depends_on:
+      - gateway
+""")
+    graph = Graph(tmp_path / "g.db")
+    index_repository(graph, root)
+    assert graph.get("service:keep:gateway") is not None
+    (root / "docker-compose-base.yml").unlink()
+    index_repository(graph, root)
+    node = graph.get("service:keep:gateway")
+    assert node is not None, "deleting the defining manifest stranded the referencing file"
+    edge = graph.conn.execute(
+        "SELECT path FROM edges WHERE src = 'service:keep:app' AND dst = 'service:keep:gateway'"
+    ).fetchone()
+    assert edge is not None and edge[0] == "docker-compose-app.yml"
+    # base.yml and its override both declare `shared`; removing one re-points the node.
+    root2 = tmp_path / "point"
+    write(root2, "docker-compose-a.yml", """services:
+  shared:
+    image: nginx:1.27
+    ports:
+      - "8084:8084"
+""")
+    write(root2, "docker-compose-b.yml", """services:
+  shared:
+    image: nginx:1.27
+    ports:
+      - "8085:8085"
+""")
+    graph2 = Graph(tmp_path / "g2.db")
+    index_repository(graph2, root2)
+    (root2 / "docker-compose-a.yml").unlink()
+    index_repository(graph2, root2)
+    node2 = graph2.get("service:point:shared")
+    assert node2 is not None and node2["path"] == "docker-compose-b.yml", node2
+    graph.close()
+    graph2.close()

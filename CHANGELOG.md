@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed (Strix review of PR #28, round 5)
+- Node cleanup keeps a node while any other file's edge still targets it (not
+  just `defines`), so removing the manifest that defines a service no longer
+  strands the untouched file's `routes_to` or `depends_on` edge at the next
+  prune; survivors re-point to a declaring file that still exists, or become
+  the path-less stub a fresh index would build.
+
 ### Fixed (Strix review of PR #28, round 4)
 - The SEF record's `reproduction.command` is shell-quoted (`shlex.quote`) around
   the repository root, every changed file name and the `--since` value: a
