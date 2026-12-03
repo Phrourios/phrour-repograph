@@ -14,7 +14,7 @@ from pathlib import Path
 from . import __version__
 from .graph import Graph
 from .impact import HIGHLIGHT_KINDS, analyze, changed_files_from_git, is_security_highlight
-from .index import index_repository, index_workspace
+from .index import index_repository, index_workspace, repo_identity
 from .recipes import detections, tests_for, uncovered
 from .report import build_record, write_record
 from .select_tests import select as select_tests
@@ -386,6 +386,7 @@ def _cmd_impact(args) -> int:
     if not root.is_dir():
         print(f"phrour-repograph: not a directory: {root}", file=sys.stderr)
         return 2
+    name = repo_identity(root)
     try:
         files = _load_impact_files(args)
     except RuntimeError as exc:
@@ -396,19 +397,19 @@ def _cmd_impact(args) -> int:
     try:
         if args.no_index:
             known = graph.conn.execute(
-                "SELECT 1 FROM nodes WHERE kind = 'repository' AND name = ? LIMIT 1", (root.name,)
+                "SELECT 1 FROM nodes WHERE kind = 'repository' AND name = ? LIMIT 1", (name,)
             ).fetchone()
             if known is None:
-                print(f"phrour-repograph: repository '{root.name}' is not in the database and "
+                print(f"phrour-repograph: repository '{name}' is not in the database and "
                       "--no-index does not index; the answer will be empty", file=sys.stderr)
         else:
             index_repository(graph, root)
-        impact = analyze(graph, root.name, files, depth=args.depth, min_confidence=args.min_confidence)
+        impact = analyze(graph, name, files, depth=args.depth, min_confidence=args.min_confidence)
         record = None
         if args.record:
             command = f"phrour-repograph impact {root} --files {','.join(files)} --json"
             record = build_record(
-                graph, root.name, impact, since=args.since, command=command
+                graph, name, impact, since=args.since, command=command
             )
             write_record(args.record, record)
     finally:
@@ -437,7 +438,7 @@ def _cmd_select_tests(args) -> int:
     try:
         keys = list(args.changed)
         for path in _split_paths(args.files):
-            keys.extend(node["key"] for node in graph.query(repo=root.name, path=path, limit=10000))
+            keys.extend(node["key"] for node in graph.query(repo=repo_identity(root), path=path, limit=10000))
         if not keys:
             print(
                 "phrour-repograph: no changed keys; pass --files or --changed",
