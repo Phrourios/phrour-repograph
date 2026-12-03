@@ -97,11 +97,16 @@ that stay the same from run to run and from agent to agent?
 
 - YAML and Terraform are read with a line parser for the documented subset, not a full grammar.
   A manifest the parser does not recognize is recorded as a file only.
-- Call resolution covers named imports only. `from utils import fn` plus `fn(x)`, and
-  `import utils` plus `utils.fn(x)` where `fn` is defined once in that module, resolve to the
-  symbol (0.95, minus 0.05 per re-export hop, max three). Star imports, `getattr`, function-local
-  imports and attribute chains stay module-granularity: a 0.8 `tests`/0.6 `references` edge, so
-  `--min-confidence 0.9` walks symbol-level links only.
+- Call resolution covers named imports, scope-aware. A bound name resolves where it is used:
+  calls, decorators, `match` class patterns, f-string interiors and first-class references
+  (`map(m.fn, xs)`); a parameter, local assignment or duplicate import binding shadows or
+  voids the link at that site instead of guessing. `if TYPE_CHECKING:` blocks bind nothing.
+  A function-local `from utils import fn` binds inside that function only. Re-export chains
+  follow at most five hops; a statically bound use is 0.95, a hopped or import-only one 0.90.
+  Star imports, `getattr`, `importlib` strings and attribute chains deeper than one hop stay
+  module-granularity: a 0.8 `tests`/0.6 `references` edge, so `--min-confidence 0.9` walks
+  symbol-level links only. When two files claim one dotted module name, nothing resolves
+  through that name.
 - `uncovered` is an import-level bound, not line coverage. A test that reaches a module through a
   fixture, a subprocess or `importlib` is not counted.
 - No runtime data. There is no execution, no taint tracking, no dynamic dispatch and no network
@@ -206,7 +211,7 @@ Every edge carries a provenance and a confidence. The tiers are fixed:
 | Tier | Confidence | Meaning | Examples |
 | --- | --- | --- | --- |
 | observed | 1.0 | the relationship is written literally in a source file | `import`, `defines`, a Markdown link, `FROM ubuntu:22.04`, `depends_on` in Compose |
-| statically bound | 0.9 - 0.95 | the import binding is written literally; only the cross-module link is inferred | `from utils import fn` + `fn(x)` -> that symbol (0.95); one re-export hop through `__init__` (0.90) |
+| statically bound | 0.9 - 0.95 | the import binding is written literally; only the cross-module link is inferred | `from utils import fn` + `fn(x)` -> that symbol (0.95, same for its decorator, `match` pattern and first-class use); a re-export hop (0.90) or a test that binds without calling (0.90, `TS-IMP-1`) |
 | heuristic | 0.7 - 0.9 | a parser heuristic or naming convention inferred it | "a test file imports a module, so it tests it" (0.8), a call to an imported name that did not resolve (0.8) |
 | weak | 0.4 - 0.6 | a text mention or a guess-shaped link; review before trusting | a bare file path named in prose (0.5), `COPY --from` of a non-stage name (0.6) |
 

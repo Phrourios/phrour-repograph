@@ -12,6 +12,9 @@ class Context:
     root: Path
     files: list[Path] = field(default_factory=list)
     module_keys: dict[str, str] = field(default_factory=dict)
+    # Dotted names two or more files claim (parallel src roots). Nothing resolves through
+    # them at symbol level: the graph cannot say which file `import x` really loads.
+    collisions: set[str] = field(default_factory=set)
 
 
 class ParseError(Exception):
