@@ -1,5 +1,5 @@
 {
-  "$schema": "https://modelcontextprotocol.io/schema/server.json",
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.Phrourios/phrour-repograph",
   "title": "PhrourRepograph",
   "description": "Deterministic graph of a repository's code and infrastructure: impact, test selection, detections.",
