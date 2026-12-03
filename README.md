@@ -2,7 +2,7 @@
 <p align="center"><img src="assets/banner.svg" alt="PhrourRepograph banner" width="100%"></p>
 
 <p align="center">
-  <img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-4FD6CF">
+  <img alt="License: Proprietary" src="https://img.shields.io/badge/license-Proprietary-6F7C80">
   <img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-3776AB">
   <img alt="SEF 1.0" src="https://img.shields.io/badge/SEF-1.0-4FD6CF">
   <img alt="Status: v0.1_scaffold" src="https://img.shields.io/badge/status-v0.1_scaffold-6F7C80">
@@ -30,7 +30,7 @@ graph store, change impact, test selection, CLI and MCP server work.
 | Input | A repository tree |
 | Output | SQLite graph and deterministic query results |
 | Engine | `phrour-repograph` 0.1.0 |
-| License | Apache-2.0 |
+| License | All rights reserved (Soteria Solutions LLC) |
 <!-- phrourios:glance:end -->
 
 ## Getting started
@@ -253,7 +253,10 @@ Phrourios Security builds security operations you can prove. This project is par
 
 ## License
 
-Apache-2.0. See `LICENSE`.
+All rights reserved, Soteria Solutions LLC. See `LICENSE`. Install, run and
+unmodified package redistribution for installation are allowed; anything else needs
+written permission. Decided 2026-12-03 (D-063), consistent with the Phrourios core
+projects rule of 2026-11-30.
 
 ## Contact
 
