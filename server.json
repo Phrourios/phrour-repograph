@@ -1,0 +1,32 @@
+{
+  "$schema": "https://modelcontextprotocol.io/schema/server.json",
+  "name": "io.github.Phrourios/phrour-repograph",
+  "title": "PhrourRepograph",
+  "description": "Deterministic graph of a repository's code and infrastructure: impact, test selection, detections.",
+  "version": "0.1.0",
+  "repository": {
+    "url": "https://github.com/Phrourios/phrour-repograph",
+    "source": "github",
+    "branch": "main"
+  },
+  "license": "Apache-2.0",
+  "websiteUrl": "https://phrourios.com",
+  "privacyPolicyUrl": "https://phrourios.com/privacy",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "phrour-repograph",
+      "version": "0.1.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "args": ["mcp", "--db", "{cwd}/.phrour-repograph/graph.db"]
+    }
+  ],
+  "maintainers": [
+    {
+      "name": "Phrourios Security",
+      "email": "security@phrourios.com"
+    }
+  ]
+}

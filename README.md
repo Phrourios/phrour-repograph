@@ -38,7 +38,16 @@ graph store, change impact, test selection, CLI and MCP server work.
 Requires Python 3.11 or later. The project has no runtime dependencies.
 
 ```bash
+# run it without installing
+uvx phrour-repograph --help
+
+# or install it for your user
+pipx install phrour-repograph
+python3 -m pip install --user phrour-repograph
+
+# from a checkout (development)
 python3 -m pip install -e .
+
 phrour-repograph --version
 phrour-repograph --help
 ```
@@ -114,6 +123,7 @@ phrour-repograph --db .phrour-repograph/graph.db index .
 phrour-repograph --db .phrour-repograph/graph.db index /home/me/work --workspace
 phrour-repograph --db .phrour-repograph/graph.db stats --json
 phrour-repograph --db .phrour-repograph/graph.db query --kind function --name parse --json
+phrour-repograph --db .phrour-repograph/graph.db search "credential rotation" --json
 phrour-repograph --db .phrour-repograph/graph.db trace 'module:repo:pkg.auth' --depth 2 --json
 phrour-repograph --db .phrour-repograph/graph.db impact . --since HEAD~1 --json
 phrour-repograph --db .phrour-repograph/graph.db impact . --files src/auth.py --json --record impact.sef.json
@@ -129,13 +139,27 @@ caller asked for (no path found, a security node in the impact, an empty lens), 
 error. `impact` indexes the target repository before it analyses; the other commands read the
 existing database.
 
+<!-- mcp-name: io.github.Phrourios/phrour-repograph -->
+
 ## MCP server
 
-`phrour-repograph --db PATH mcp` or `python -m phrour-repograph.mcp --db PATH` speaks MCP on stdin and
-stdout. Logs never go to stdout.
+<!-- mcp-name: io.github.Phrourios/phrour-repograph -->
 
-Methods: `initialize`, `notifications/initialized`, `ping`, `tools/list`, `tools/call`. Unknown
-methods return `-32601`.
+`phrour-repograph --db PATH mcp` or `python -m phrour-repograph.mcp --db PATH` speaks MCP on stdin and
+stdout. Logs never go to stdout. `server.json` next to this README is the registry listing.
+
+The server is dual-era, per the `2026-07-28` protocol revision:
+
+- Modern clients send every request stateless with
+  `_meta["io.modelcontextprotocol/protocolVersion"]`. `server/discover` answers first and names
+  the supported versions; a version the server lacks answers `-32022` with that list. Results
+  carry `resultType`, list results carry `ttlMs` and `cacheScope`.
+- Legacy clients (revision `2025-11-25`) may send `initialize` first, or call the read-only
+  tools directly; plain requests are served statelessly. `ping` works only in this era.
+- Revisions `2024-11-05`, `2025-03-26` and `2025-06-18` are refused with the supported list.
+
+Methods: `server/discover`, `tools/list`, `tools/call`, plus legacy `initialize`, `ping` and
+notifications. Unknown methods return `-32601`.
 
 Tools:
 
@@ -147,8 +171,22 @@ Tools:
 | `analyze_change` | `root`, `since`, `files` | changed nodes, impacted nodes, tests, unknowns |
 | `select_tests` | `root`, `since`, `files` | tests plus the files a runner needs |
 
-Each tool result is one `content[0]` item of type `text` that holds a JSON string. The tools are
-read-only: they never index, write or execute.
+Each tool result is one `content[0]` item of type `text` that holds a JSON string, mirrored as
+`structuredContent`. The tools are read-only: they never index, write or execute. Every tool
+carries `annotations` (`readOnlyHint` true, `openWorldHint` false).
+
+Client configuration (Claude Desktop, OpenClaw, any stdio client):
+
+```json
+{
+  "mcpServers": {
+    "phrour-repograph": {
+      "command": "phrour-repograph",
+      "args": ["--db", "/path/to/repo/.phrour-repograph/graph.db", "mcp"]
+    }
+  }
+}
+```
 
 ## Ontology in one paragraph
 
