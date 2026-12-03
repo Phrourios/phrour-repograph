@@ -98,6 +98,11 @@ that stay the same from run to run and from agent to agent?
   with five read-only tools. See below.
 - Workspace indexing: `index --workspace` indexes the root repository and every child git
   repository as separate names, and never folds a nested repository into its parent.
+- Repository identity: the default repo key is the normalized origin (`github.com/org/repo`;
+  ssh and https forms name one repo, credentials are stripped). A git checkout with no remote
+  gets the directory name plus a short hash of its path, so two same-named folders stay apart
+  and one folder stays stable. A plain (non-git) directory keeps its name. `--repo NAME`
+  overrides. `stats --json` lists every repo in the database and its counts.
 - Measured on 2026-11-28 on the development workstation: 12 repositories, 318 files, 1384 nodes and 2602 edges in
   0.28 s.
 

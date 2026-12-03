@@ -217,3 +217,29 @@ def test_two_repos_same_relative_path_do_not_collide(tmp_path):
     remaining = graph.query(path="tests/test_x.py")
     assert [node["repo"] for node in remaining] == ["beta"]
     graph.close()
+
+
+def test_older_store_is_refused(tmp_path):
+    path = tmp_path / "g.db"
+    Graph(path).close()
+    conn = sqlite3.connect(path)
+    conn.execute("PRAGMA user_version=1")  # a 0.1.x store, before ontology 0.2
+    conn.commit()
+    conn.close()
+    with pytest.raises(StoreVersionError):
+        Graph(path)
+
+
+def test_stats_lists_repositories(tmp_path):
+    from phrour_repograph.index import index_repository
+
+    root = tmp_path / "solo"
+    (root / "pkg").mkdir(parents=True)
+    (root / "pkg" / "m.py").write_text("def f():\n    return 1\n", encoding="utf-8")
+    graph = Graph(tmp_path / "g.db")
+    summary = index_repository(graph, root)
+    stats = graph.stats()
+    assert set(stats["repos"]) == {summary.repo}
+    entry = stats["repos"][summary.repo]
+    assert entry["files"] == 1 and entry["nodes"] > 0
+    graph.close()

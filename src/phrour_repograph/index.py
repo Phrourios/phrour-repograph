@@ -9,6 +9,8 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
+import subprocess
 import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -375,14 +377,77 @@ def _fold_ingress_backends(conn, repo: str) -> None:
             conn.execute("DELETE FROM nodes WHERE key = ?", (stub_key,))
 
 
+_ORIGIN_RE = re.compile(r"^(?:[^@/]+@)?([^/:]+)[:/](.+)$")
+
+
+def _normalize_origin(url: str) -> str | None:
+    """Turn a git origin URL into `host/org/repo`. Credentials never survive.
+
+    Accepts `git@host:org/repo.git`, `ssh://git@host/org/repo.git` and
+    `https://[user[:token]@]host/org/repo.git`; strips `.git` and trailing slashes.
+    Subgroups keep their path. `file://` remotes, bare hosts and anything unparseable
+    return None: a local path or a host alone names no project.
+    """
+    text = url.strip()
+    if not text or text.startswith("file://"):
+        return None
+    for scheme in ("ssh://", "https://", "http://", "git://"):
+        if text.startswith(scheme):
+            text = text[len(scheme) :]
+            break
+    if text.endswith("/"):
+        text = text[:-1]
+    if text.endswith(".git"):
+        text = text[:-4]
+    match = _ORIGIN_RE.match(text)
+    if not match:
+        return None
+    host, path = match.groups()
+    path = path.strip("/")
+    if "/" not in path or "." not in host:
+        return None  # need at least org/repo under a dotted host
+    return f"{host.lower()}/{path}"
+
+
+def repo_identity(root: Path) -> str:
+    """The repository's stable name: origin slug, or directory name plus path hash.
+
+    A git checkout with a remote is that remote: two checkouts of one project share keys
+    wherever they live, and two different projects both named `api` do not merge. A git
+    checkout without a remote gets the directory name plus a short hash of the resolved
+    path: distinct paths never collide, the same path stays stable across runs. Plain
+    directories (no `.git`) keep the bare directory name, as before: they are not checkouts.
+    """
+    root = root.resolve()
+    if (root / ".git").exists():
+        url = ""
+        try:
+            proc = subprocess.run(
+                ["git", "-C", str(root), "config", "--get", "remote.origin.url"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+            if proc.returncode == 0:
+                url = proc.stdout.strip()
+        except (OSError, subprocess.TimeoutExpired):
+            url = ""
+        slug = _normalize_origin(url) if url else None
+        if slug:
+            return slug
+        digest = hashlib.sha256(str(root).encode("utf-8")).hexdigest()[:8]
+        return f"{root.name}-{digest}"
+    return root.name
+
+
 def index_repository(
     graph: Graph, root: Path, *, now: str | None = None, force: bool = False, repo: str | None = None
 ) -> Summary:
     root = root.resolve()
     if not root.is_dir():
         raise NotADirectoryError(f"not a directory: {root}")
-    # --repo lets two same-named checkouts keep distinct node keys.
-    repo = unicodedata.normalize("NFC", repo) if repo else root.name
+    # --repo overrides; otherwise the origin slug, or name+hash for remote-less checkouts.
+    repo = unicodedata.normalize("NFC", repo) if repo else unicodedata.normalize("NFC", repo_identity(root))
     summary = Summary(repo=repo)
     stamp = now_iso(now)
     context = Context(repo=repo, root=root)
