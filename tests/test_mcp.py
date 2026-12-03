@@ -77,7 +77,7 @@ def test_initialize_handshake(demo):
 
 
 def test_initialize_rejects_dropped_revisions(demo):
-    # D-062 (2026-12-02): 2024-11-05, 2025-03-26 and 2025-06-18 are no longer served.
+    # Since 2026-12-02 these revisions are refused, not served.
     graph, _ = demo
     reply = call(graph, "initialize", {"protocolVersion": "2025-06-18"})
     assert reply["error"]["code"] == -32602
