@@ -529,3 +529,59 @@ def test_quoted_compose_service_keys_find_their_line(tmp_path: Path) -> None:
     node = graph.get("service:quoted:db")
     assert node is not None and node["line"] == 2, node
     graph.close()
+
+
+def test_demoted_survivor_loses_its_manifest_claim(tmp_path: Path) -> None:
+    """Strix on #28 round 7: a service demoted to a path-less stub must not keep
+    `source: docker-compose`, and must not stay in the single-service census."""
+    root = tmp_path / "demote"
+    write(root, "docker-compose-base.yml", """services:
+  gateway:
+    image: nginx:1.27
+    ports:
+      - "8090:8090"
+""")
+    write(root, "ingress.yml", """apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: web
+spec:
+  rules:
+    - host: acme.example
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: gateway
+                port:
+                  number: 8090
+""")
+    write(root, "main.py", "from flask import Flask\n\napp = Flask(__name__)\n\n@app.route('/status')\ndef status():\n    return {}\n")
+    graph = Graph(tmp_path / "g.db")
+    index_repository(graph, root)
+    (root / "docker-compose-base.yml").unlink()
+    index_repository(graph, root)
+    node = graph.get("service:demote:gateway")
+    assert node is not None and node["path"] == ""
+    attrs = node["attrs"]
+    if isinstance(attrs, str):
+        import json as _json
+
+        attrs = _json.loads(attrs)
+    assert attrs["source"] == "referenced", node["attrs"]
+    census = [
+        r[0]
+        for r in graph.conn.execute(
+            "SELECT key FROM nodes WHERE repo = 'demote' AND kind = 'service' "
+            "AND path <> '' AND json_extract(attrs, '$.source') IN ('docker-compose', 'kubernetes')"
+        )
+    ]
+    assert "service:demote:gateway" not in census, census
+    still = graph.conn.execute(
+        "SELECT COUNT(*) FROM edges WHERE src = 'service:demote:gateway' "
+        "AND json_extract(attrs, '$.recipe') = 'WEB-SVC-1'"
+    ).fetchone()[0]
+    assert still == 0, "demoted survivor still counts as a manifest service"
+    graph.close()

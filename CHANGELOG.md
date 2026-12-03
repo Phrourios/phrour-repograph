@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed (Strix review of PR #28, round 7)
+- A demoted survivor (path-less service kept alive by another file's edge) now
+  takes `attrs.source = "referenced"` - the shape a fresh index gives a
+  referenced service - and the single-service census only counts services a
+  manifest still declares, so no phantom can pull every endpoint onto itself.
+
 ### Fixed (Strix review of PR #28, round 6)
 - Repo-wide inference edges (created with an empty path) no longer count as
   another file's evidence in node cleanup: a removed or renamed manifest's

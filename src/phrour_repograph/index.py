@@ -285,7 +285,7 @@ def _link_web_endpoints(graph: Graph, repo: str) -> None:
             row[0]
             for row in conn.execute(
                 "SELECT key FROM nodes WHERE repo = ? AND kind = 'service' "
-                "AND json_extract(attrs, '$.source') IN ('docker-compose', 'kubernetes')",
+                "AND path <> '' AND json_extract(attrs, '$.source') IN ('docker-compose', 'kubernetes')",
                 (repo,),
             )
         )

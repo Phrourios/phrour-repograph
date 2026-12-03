@@ -458,7 +458,9 @@ class Graph:
             (repo, path),
         )
         self.conn.execute(
-            "UPDATE nodes SET path = '', line = NULL WHERE repo = ? AND path = ?",
+            "UPDATE nodes SET path = '', line = NULL, "
+            "  attrs = json_set(attrs, '$.source', 'referenced') "
+            "WHERE repo = ? AND path = ?",
             (repo, path),
         )
 
