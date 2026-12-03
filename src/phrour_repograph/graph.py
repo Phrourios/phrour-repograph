@@ -25,10 +25,16 @@ from typing import Iterable
 from . import __version__
 from .model import ONTOLOGY_VERSION, Edge, Node
 
-# PRAGMA user_version is mapped 1:1 to the ontology version: "0.1" -> 1, "0.2" -> 2.
+# PRAGMA user_version tracks the ontology: "0.1" -> 1, "0.2" -> 2, and a storage
+# revision inside one ontology minor gets its own number.
 # 2: ontology 0.2 (endpoint, middleware, handles, sits_before, routes_to) plus repository
-# identity by origin slug. Stores from 0.1.x are refused with the rebuild hint.
-CURRENT_SCHEMA_VERSION = 2
+#    identity by origin slug.
+# 3: edges are keyed by their creating file (PRIMARY KEY src,dst,kind,path): two
+#    manifests declaring the same service keep separate edge rows, so re-indexing
+#    or removing one file cannot delete the other's edge. path is NOT NULL ('' for
+#    repo-wide inferences). Stores from schema 2 or older are refused with the
+#    rebuild hint: `repograph index` rebuilds the store.
+CURRENT_SCHEMA_VERSION = 3
 
 _REBUILD_HINT = "this index is disposable; delete the file and run: phrour-repograph index ."
 
@@ -61,10 +67,10 @@ CREATE TABLE IF NOT EXISTS edges (
     kind TEXT NOT NULL,
     provenance TEXT NOT NULL,
     confidence REAL NOT NULL,
-    path TEXT,
+    path TEXT NOT NULL DEFAULT '',
     line INTEGER,
     attrs TEXT NOT NULL DEFAULT '{}',
-    PRIMARY KEY (src, dst, kind)
+    PRIMARY KEY (src, dst, kind, path)
 ) STRICT;
 CREATE TABLE IF NOT EXISTS files (
     repo TEXT NOT NULL,
@@ -343,16 +349,16 @@ class Graph:
     def upsert_edge(self, edge: Edge) -> None:
         self.conn.execute(
             "INSERT INTO edges(src, dst, kind, provenance, confidence, path, line, attrs) "
-            "VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(src, dst, kind) DO UPDATE SET "
+            "VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(src, dst, kind, path) DO UPDATE SET "
             "provenance=excluded.provenance, confidence=excluded.confidence, "
-            "path=excluded.path, line=excluded.line, attrs=excluded.attrs",
+            "line=excluded.line, attrs=excluded.attrs",
             (
                 edge.src,
                 edge.dst,
                 edge.kind,
                 edge.provenance,
                 edge.confidence,
-                edge.path,
+                edge.path or "",
                 edge.line,
                 json.dumps(edge.attrs, sort_keys=True),
             ),
@@ -384,7 +390,7 @@ class Graph:
                 # write through the same node: deleting every edge the key owns
                 # would silently erase the other manifest's `exposes` ports.
                 self.conn.execute(
-                    f"DELETE FROM edges WHERE src IN ({placeholders}) AND path IS ?",
+                    f"DELETE FROM edges WHERE src IN ({placeholders}) AND path = ?",
                     (*own, path),
                 )
             self._delete_own_nodes(repo, path)
@@ -405,7 +411,7 @@ class Graph:
             if own:
                 placeholders = ",".join("?" for _ in own)
                 self.conn.execute(
-                    f"DELETE FROM edges WHERE src IN ({placeholders}) AND path IS ?",
+                    f"DELETE FROM edges WHERE src IN ({placeholders}) AND path = ?",
                     (*own, path),
                 )
             self.conn.execute("DELETE FROM files WHERE repo=? AND path=?", (repo, path))

@@ -24,7 +24,12 @@ if str(SRC) not in sys.path:
 
 from phrour_repograph.cli import main  # noqa: E402
 from phrour_repograph.graph import Graph  # noqa: E402
-from phrour_repograph.index import _normalize_origin, index_repository, repo_identity  # noqa: E402
+from phrour_repograph.index import (  # noqa: E402
+    _normalize_origin,
+    index_repository,
+    index_workspace,
+    repo_identity,
+)
 
 needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="git is not installed")
 
@@ -322,3 +327,88 @@ def test_control_bytes_in_file_names_never_reach_the_terminal(tmp_path: Path, ca
     assert code == 0
     assert "\x1b" not in out and "\x1b" not in capsys.readouterr().err
     assert "evil\\x1b[31mX.py" in out, f"expected escaped name, got: {out!r}"
+
+
+@needs_git
+def test_workspace_child_origin_cannot_claim_another_projects_key(tmp_path: Path) -> None:
+    """Strix on #28 round 3: a child repository nobody named by hand must not take
+    another project's identity from its own remote config (a .gitmodules ship)."""
+    ws = tmp_path / "ws"
+    child = ws / "vendored"
+    child.mkdir(parents=True)
+    write(child, "lib.py", "USED = 1\n")
+    git(child, "init", "-q")
+    git(child, "remote", "add", "origin", "https://host.example/victim/real.git")
+    graph = Graph(tmp_path / "g.db")
+    summaries = index_workspace(graph, ws)
+    assert graph.query(repo="host.example/victim/real") == []
+    names = [summary["repo"] for summary in summaries]
+    assert any(name.startswith("vendored-") for name in names), names
+    graph.close()
+    # The same directory indexed by hand stays origin-identified: the operator named it.
+    graph = Graph(tmp_path / "g2.db")
+    summary = index_repository(graph, child)
+    assert summary.repo == "host.example/victim/real"
+    graph.close()
+
+
+def test_shared_edge_rows_survive_the_other_manifests_replace(tmp_path: Path) -> None:
+    """Strix on #28 round 3: one edge (src,dst,kind) declared by two files is now two
+    rows, one per creating file; replacing either keeps the other's row."""
+    root = tmp_path / "dup"
+    compose = """services:
+  gateway:
+    image: nginx:1.27
+    ports:
+      - "8081:8081"
+"""
+    write(root, "docker-compose.yml", compose)
+    write(root, "docker-compose.override.yml", compose)
+    graph = Graph(tmp_path / "g.db")
+    index_repository(graph, root)
+    rows = graph.conn.execute(
+        "SELECT COUNT(*) FROM edges WHERE kind='exposes' AND dst='port:dup:8081/tcp'"
+    ).fetchone()[0]
+    assert rows == 2, "both manifests should own one edge row each"
+    write(root, "docker-compose.override.yml", """services:
+  gateway:
+    image: nginx:1.27
+    ports:
+      - "9002:9002"
+""")
+    index_repository(graph, root)
+    kept = graph.conn.execute(
+        "SELECT COUNT(*) FROM edges WHERE kind='exposes' AND dst='port:dup:8081/tcp'"
+    ).fetchone()[0]
+    assert kept == 1, "replacing the override deleted the base manifest's edge row"
+    graph.close()
+
+
+def test_store_from_older_schema_is_refused(tmp_path: Path) -> None:
+    from phrour_repograph.graph import StoreVersionError
+
+    path = tmp_path / "old.db"
+    graph = Graph(path)
+    graph.conn.execute("PRAGMA user_version = 2")
+    graph.conn.commit()
+    graph.close()
+    with pytest.raises(StoreVersionError):
+        Graph(path)
+
+
+def test_lens_shares_its_budget_between_kinds(tmp_path: Path, capsys) -> None:
+    """Strix on #28 round 3 (LOW): endpoints must not crowd the lens."""
+    root = tmp_path / "fair"
+    ingress = ["apiVersion: networking.k8s.io/v1", "kind: Ingress", "metadata:", "  name: web", "  namespace: default", "spec:", "  rules:"]
+    for i in range(6):
+        ingress += [f"  - host: h{i}.example", "    http:", "      paths:", f"        - path: /p{i}", "          pathType: Prefix", "          backend:", "            service:", "              name: api", "              port:", "                number: 8080"]
+    ingress += ["---", "apiVersion: v1", "kind: Service", "metadata:", "  name: api", "  namespace: default", "spec:", "  ports:", "    - port: 8080"]
+    write(root, "i.yaml", "\n".join(ingress) + "\n")
+    db = str(tmp_path / "g.db")
+    main(["--db", db, "index", str(root)])
+    capsys.readouterr()
+    code = main(["--db", db, "lens", "--limit", "4"])
+    out = capsys.readouterr().out
+    assert code == 0
+    kinds = {line.split()[0] for line in out.splitlines() if line and not line[0].isdigit()}
+    assert "service" in kinds and "endpoint" in kinds, out

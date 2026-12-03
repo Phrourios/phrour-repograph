@@ -442,7 +442,7 @@ def _normalize_origin(url: str) -> str | None:
     return f"{host}/{path}"
 
 
-def repo_identity(root: Path) -> str:
+def repo_identity(root: Path, *, trust_origin: bool = True) -> str:
     """The repository's stable name: origin slug, or directory name plus path hash.
 
     A git checkout with a remote is that remote: two checkouts of one project share keys
@@ -465,7 +465,7 @@ def repo_identity(root: Path) -> str:
                 url = proc.stdout.strip()
         except (OSError, subprocess.TimeoutExpired):
             url = ""
-        slug = _normalize_origin(url) if url else None
+        slug = _normalize_origin(url) if (url and trust_origin) else None
         if slug:
             return slug
         digest = hashlib.sha256(str(root).encode("utf-8")).hexdigest()[:8]
@@ -477,13 +477,27 @@ def repo_identity(root: Path) -> str:
 
 
 def index_repository(
-    graph: Graph, root: Path, *, now: str | None = None, force: bool = False, repo: str | None = None
+    graph: Graph,
+    root: Path,
+    *,
+    now: str | None = None,
+    force: bool = False,
+    repo: str | None = None,
+    trust_origin: bool = True,
 ) -> Summary:
     root = root.resolve()
     if not root.is_dir():
         raise NotADirectoryError(f"not a directory: {root}")
-    # --repo overrides; otherwise the origin slug, or name+hash for remote-less checkouts.
-    repo = unicodedata.normalize("NFC", repo) if repo else unicodedata.normalize("NFC", repo_identity(root))
+    # --repo overrides; otherwise the origin slug, or name+hash for remote-less
+    # checkouts. trust_origin=False is for trees nobody named by hand (workspace
+    # children, submodules): their origin is data inside the indexed tree, so a
+    # repository can otherwise claim any other project's key by shipping a
+    # .gitmodules that points elsewhere, and merge its nodes into that project.
+    if repo:
+        repo = unicodedata.normalize("NFC", repo)
+    else:
+        identity = repo_identity(root) if trust_origin else repo_identity(root, trust_origin=False)
+        repo = unicodedata.normalize("NFC", identity)
     summary = Summary(repo=repo)
     stamp = now_iso(now)
     context = Context(repo=repo, root=root)
@@ -617,10 +631,11 @@ def index_workspace(graph: Graph, root: Path, *, now: str | None = None, force: 
         raise NotADirectoryError(f"not a directory: {root}")
     summaries: list[Summary] = []
     if (root / ".git").exists():
+        # The root was named by the operator, so its own origin is theirs.
         summaries.append(index_repository(graph, root, now=now, force=force))
     for child in sorted(root.iterdir()):
         if child.is_dir() and (child / ".git").exists() and child.name not in SKIP_DIRS:
-            summaries.append(index_repository(graph, child, now=now, force=force))
+            summaries.append(index_repository(graph, child, now=now, force=force, trust_origin=False))
     return [summary.as_dict() for summary in summaries]
 
 

@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed (Strix review of PR #28, round 3)
+- Every remaining raw print site passes `printable()`: trace/paths echoes,
+  node-key errors, `select-tests` names, chains and trails. No CLI line can be
+  forged by a crafted name any more.
+- `lens` shares its `--limit` between kinds round-robin, so a repo with many
+  endpoints still shows its rules and services; the text output reports what
+  is held back with per-kind counts.
+- Repository identity trusts an origin URL only where a human named the tree:
+  `index PATH` and `--repo`, never workspace-discovered children. A child
+  repository (submodule) can no longer claim another project's key by shipping
+  a remote URL that points at it; workspace children get name+hash identity.
+- Edges are keyed by their creating file: `PRIMARY KEY (src, dst, kind, path)`,
+  `path NOT NULL DEFAULT ''` (schema version 3). Two manifests declaring one
+  edge keep two rows, and replacing or removing either file leaves the other's
+  row standing. Stores from schema 2 are refused with the rebuild hint.
+
 ### Fixed (Strix review of PR #28, round 2)
 - One escape boundary for printed text: `model.printable()` backslash-escapes
   control bytes and non-ASCII, and every raw CLI line (node listings, test

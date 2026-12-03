@@ -336,8 +336,8 @@ def _cmd_trace(args) -> int:
     graph = Graph(args.db)
     try:
         if graph.get(args.key) is None:
-            print(f"phrour-repograph: unknown node key {args.key}", file=sys.stderr)
-            print(f"next: phrour-repograph --db {args.db} query --name {args.key}", file=sys.stderr)
+            print(f"phrour-repograph: unknown node key {printable(args.key)}", file=sys.stderr)
+            print(f"next: phrour-repograph --db {args.db} query --name {printable(args.key)}", file=sys.stderr)
             return 2
         reached = graph.walk(args.key, depth=args.depth, min_confidence=args.min_confidence)
     finally:
@@ -356,8 +356,8 @@ def _cmd_paths(args) -> int:
     try:
         for key in (args.src, args.dst):
             if graph.get(key) is None:
-                print(f"phrour-repograph: unknown node key {key}", file=sys.stderr)
-                print(f"next: phrour-repograph --db {args.db} query --name {key}", file=sys.stderr)
+                print(f"phrour-repograph: unknown node key {printable(key)}", file=sys.stderr)
+                print(f"next: phrour-repograph --db {args.db} query --name {printable(key)}", file=sys.stderr)
                 return 2
         found = graph.paths(
             args.src,
@@ -372,7 +372,7 @@ def _cmd_paths(args) -> int:
         _emit(found, True)
     else:
         for trail in found:
-            print(" -> ".join(trail))
+            print(" -> ".join(printable(step) for step in trail))
         print(f"{len(found)} path(s).")
     return 0 if found else 1
 
@@ -531,8 +531,8 @@ def _cmd_select_tests(args) -> int:
         _emit({"tests": tests, "stale_index": stale_index}, True)
     else:
         for test in tests:
-            print(f"{test['name']}  {test.get('path')}")
-            print(f"  via {' -> '.join(test['chain'])}")
+            print(f"{printable(test['name'])}  {printable(test.get('path') or '')}")
+            print(f"  via {' -> '.join(printable(step) for step in test['chain'])}")
         print(f"{len(tests)} test(s) selected.")
     return 0
 
@@ -540,17 +540,37 @@ def _cmd_select_tests(args) -> int:
 def _cmd_lens(args) -> int:
     graph = Graph(args.db)
     try:
-        nodes = []
+        # One budget for the whole list, but a fair share per kind: a repo with a
+        # hundred endpoints must not crowd rules and services out of the lens.
+        groups: list[list[dict]] = []
+        totals: dict[str, int] = {}
         for kind in sorted(HIGHLIGHT_KINDS):
-            nodes.extend(graph.query(kind=kind, repo=args.repo, limit=args.limit))
-        nodes.extend(
-            node
-            for node in graph.query(kind="function", repo=args.repo, limit=args.limit)
-            if (node.get("attrs") or {}).get("entrypoint")
+            items = sorted(
+                graph.query(kind=kind, repo=args.repo, limit=args.limit),
+                key=lambda item: (item["name"], item["key"]),
+            )
+            if items:
+                groups.append(items)
+                totals[kind] = len(items)
+        entrypoints = sorted(
+            (
+                node
+                for node in graph.query(kind="function", repo=args.repo, limit=args.limit)
+                if (node.get("attrs") or {}).get("entrypoint") and is_security_highlight(node)
+            ),
+            key=lambda item: (item["name"], item["key"]),
         )
-        nodes = [node for node in nodes if is_security_highlight(node)]
-        nodes.sort(key=lambda item: (item["kind"], item["name"], item["key"]))
-        nodes = nodes[: args.limit]
+        if entrypoints:
+            groups.append(entrypoints)
+            totals["function(entrypoint)"] = len(entrypoints)
+        nodes = []
+        while len(nodes) < args.limit and any(groups):
+            for group in list(groups):
+                if group and len(nodes) < args.limit:
+                    nodes.append(group.pop(0))
+                if not group:
+                    groups.remove(group)
+        available = sum(totals.values())
     finally:
         graph.close()
     if args.json:
@@ -559,6 +579,14 @@ def _cmd_lens(args) -> int:
         for node in nodes:
             print(_node_line(node))
         print(f"{len(nodes)} security node(s).")
+        if available > len(nodes):
+            shown: dict[str, int] = {}
+            for node in nodes:
+                shown[node["kind"]] = shown.get(node["kind"], 0) + 1
+            detail = ", ".join(
+                f"{kind} {shown.get(kind, 0)}/{count}" for kind, count in sorted(totals.items())
+            )
+            print(f"  ... {available - len(nodes)} more; raise --limit ({detail})", file=sys.stderr)
     return 0 if nodes else 1
 
 
