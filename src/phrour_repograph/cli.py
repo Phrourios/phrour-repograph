@@ -17,6 +17,7 @@ from . import __version__
 from .graph import Graph
 from .impact import HIGHLIGHT_KINDS, analyze, changed_files_from_git, is_security_highlight
 from .index import index_repository, index_workspace, iter_files, repo_identity, sha256_file
+from .trust import TrustConfig, TrustConfigError, load_operator_config, load_toml, merge
 from .model import printable
 from .recipes import detections, tests_for, uncovered
 from .report import build_record, write_record
@@ -80,6 +81,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--repo",
         help="name this checkout with, instead of the directory name (keeps same-named checkouts apart)",
     )
+    _add_trust_flags(p_index)
 
     p_det = sub.add_parser("detections", help="rules that detect one technique")
     p_det.add_argument("technique", help="a MITRE id such as T1059, or a full technique key")
@@ -117,6 +119,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_trace.add_argument("--min-confidence", type=_confidence, default=0.0, help="skip edges below this confidence")
     p_trace.add_argument("--json", action="store_true")
 
+    p_prov = sub.add_parser(
+        "provenance",
+        help="show why the store believes one node exists: file record, edges, run info",
+    )
+    p_prov.add_argument("key", help="a graph key, for example service:repo:default/api")
+    p_prov.add_argument("--json", action="store_true")
+
     p_paths = sub.add_parser("paths", help="find paths between two nodes")
     p_paths.add_argument("src")
     p_paths.add_argument("dst")
@@ -134,6 +143,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_impact.add_argument("--min-confidence", type=_confidence, default=0.0, help="skip edges below this confidence")
     p_impact.add_argument("--refresh", action="store_true", help="index the repository into the database first, then analyse")
     p_impact.add_argument("--no-index", action="store_true", help="deprecated: analysis is read-only without --refresh; kept one minor")
+    _add_trust_flags(p_impact)
     p_impact.add_argument("--json", action="store_true")
     p_impact.add_argument("--record", help="write a SEF record to this path")
 
@@ -142,6 +152,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_tests.add_argument("--files", help="comma separated repo-relative paths")
     p_tests.add_argument("--changed", action="append", default=[], help="changed node key, repeatable")
     p_tests.add_argument("--refresh", action="store_true", help="index the repository into the database first, then select")
+    _add_trust_flags(p_tests)
     p_tests.add_argument("--depth", type=int, default=3)
     p_tests.add_argument("--min-confidence", type=_confidence, default=0.0,
                          help="do not follow edges below this confidence (0.9 keeps symbol-level links only)")
@@ -173,17 +184,50 @@ def _cmd_init(args) -> int:
     return 0
 
 
+def _add_trust_flags(parser) -> None:
+    parser.add_argument(
+        "--ignore",
+        action="append",
+        default=[],
+        metavar="PATTERN",
+        help="skip paths matching this operator-side pattern (repeatable); see docs/trust-model.md",
+    )
+    parser.add_argument(
+        "--trust-file",
+        help="extra [trust]/[ignore] TOML layered over the operator config",
+    )
+
+
+def _build_trust(args) -> TrustConfig:
+    """Operator config, then --trust-file, then --ignore patterns. Errors exit, never guess."""
+    try:
+        base = load_operator_config()
+        extra = load_toml(Path(args.trust_file)) if getattr(args, "trust_file", None) else None
+        trust = merge(base, extra, list(getattr(args, "ignore", [])))
+        trust.validate()
+    except TrustConfigError as exc:
+        raise SystemExit(f"phrour-repograph: {exc}") from exc
+    return trust
+
+
 def _cmd_index(args) -> int:
+    try:
+        trust = _build_trust(args)
+    except SystemExit as exit_exc:
+        print(f"phrour-repograph: {exit_exc.args[0] if exit_exc.args else ''}", file=sys.stderr)
+        return 2
     graph = Graph(args.db)
     try:
         if args.workspace:
             if args.repo:
                 print("phrour-repograph: --repo names one checkout; drop --workspace to use it", file=sys.stderr)
                 return 2
-            summaries = index_workspace(graph, Path(args.path), now=args.now, force=args.force)
+            summaries = index_workspace(graph, Path(args.path), now=args.now, force=args.force, trust=trust)
         else:
             summaries = [
-                index_repository(graph, Path(args.path), now=args.now, force=args.force, repo=args.repo).as_dict()
+                index_repository(
+                    graph, Path(args.path), now=args.now, force=args.force, repo=args.repo, trust=trust
+                ).as_dict()
             ]
     except (NotADirectoryError, OSError) as exc:
         print(f"phrour-repograph: {exc}", file=sys.stderr)
@@ -198,9 +242,10 @@ def _cmd_index(args) -> int:
         print(f"no git repositories found under {Path(args.path).resolve()}")
         return 1
     for data in summaries:
+        ignored = f", {data.get('skipped_ignore', 0)} ignored" if data.get("skipped_ignore") else ""
         print(
             f"indexed {data['indexed']} of {data['files']} files in {data['repo']} "
-            f"({data['unchanged']} unchanged, {data['nodes']} nodes, {data['edges']} edges)"
+            f"({data['unchanged']} unchanged, {data['nodes']} nodes, {data['edges']} edges{ignored})"
         )
         if data.get("warning"):
             print(f"warning: {data['warning']}", file=sys.stderr)
@@ -384,7 +429,7 @@ def _load_impact_files(args) -> list[str]:
     return changed_files_from_git(Path(args.path), args.since)
 
 
-def _stale_paths(graph: Graph, root: Path, repo: str) -> list[str]:
+def _stale_paths(graph: Graph, root: Path, repo: str, ignore=None) -> list[str]:
     """Indexed files whose content no longer matches the store, or that are gone.
 
     One hash per indexed file, first mismatch wins: on the 1000-file bench fixture this
@@ -396,7 +441,7 @@ def _stale_paths(graph: Graph, root: Path, repo: str) -> list[str]:
         return []
     stale: list[str] = []
     seen: set[str] = set()
-    for path in iter_files(root):
+    for path in iter_files(root, ignore=ignore):
         try:
             relative = path.relative_to(root).as_posix()
         except ValueError:
@@ -416,11 +461,14 @@ def _stale_paths(graph: Graph, root: Path, repo: str) -> list[str]:
     return stale
 
 
-def _open_for_analysis(args, root: Path, name: str) -> tuple[Graph, bool, bool]:
+def _open_for_analysis(args, root: Path, name: str, trust: TrustConfig | None = None) -> tuple[Graph, bool, bool]:
     """Open the store the way analysis should read it: (graph, read_only, stale_index).
 
     Without --refresh the database is opened read-only: analysis writes nothing, ever.
     A store that is missing, old-schema or empty for this repo gets the fix named.
+    The trust config follows the call: --refresh indexes under it, and staleness checks
+    ignore exactly the paths indexing ignores, so operator rules cannot make a store
+    look stale.
     """
     if getattr(args, "no_index", False):
         warnings.warn(
@@ -430,7 +478,7 @@ def _open_for_analysis(args, root: Path, name: str) -> tuple[Graph, bool, bool]:
         )
     if args.refresh:
         graph = Graph(args.db)
-        index_repository(graph, root)
+        index_repository(graph, root, trust=trust)
         return graph, False, False
     if not Path(args.db).exists():
         raise SystemExit(_missing_db(args.db))
@@ -440,7 +488,7 @@ def _open_for_analysis(args, root: Path, name: str) -> tuple[Graph, bool, bool]:
             f"phrour-repograph: repository '{name}' is not indexed in {args.db}; "
             f"run: phrour-repograph --db {args.db} index {root}"
         )
-    stale = bool(_stale_paths(graph, root, name))
+    stale = bool(_stale_paths(graph, root, name, ignore=trust.ignore_set() if trust else None))
     if stale:
         print(f"phrour-repograph: index of '{name}' is stale: files changed since the last run"
               f" (stale_index: true); next: phrour-repograph --db {args.db} index {root}", file=sys.stderr)
@@ -463,7 +511,12 @@ def _cmd_impact(args) -> int:
     if not root.is_dir():
         print(f"phrour-repograph: not a directory: {root}", file=sys.stderr)
         return 2
-    name = repo_identity(root)
+    try:
+        trust = _build_trust(args)
+    except SystemExit as exit_exc:
+        print(f"phrour-repograph: trust config error: {exit_exc.args[0] if exit_exc.args else ''}", file=sys.stderr)
+        return 2
+    name = repo_identity(root, origin_filter=trust.origin_allowed)
     try:
         files = _load_impact_files(args)
     except RuntimeError as exc:
@@ -471,7 +524,7 @@ def _cmd_impact(args) -> int:
         return 2
 
     try:
-        graph, _, stale_index = _open_for_analysis(args, root, name)
+        graph, _, stale_index = _open_for_analysis(args, root, name, trust=trust)
     except SystemExit as exit_exc:
         message = exit_exc.args[0] if exit_exc.args and isinstance(exit_exc.args[0], str) else ""
         print(message or "phrour-repograph: cannot open the database", file=sys.stderr)
@@ -510,9 +563,14 @@ def _cmd_impact(args) -> int:
 
 def _cmd_select_tests(args) -> int:
     root = Path(args.path).resolve()
-    name = repo_identity(root)
     try:
-        graph, _, stale_index = _open_for_analysis(args, root, name)
+        trust = _build_trust(args)
+    except SystemExit as exit_exc:
+        print(f"phrour-repograph: trust config error: {exit_exc.args[0] if exit_exc.args else ''}", file=sys.stderr)
+        return 2
+    name = repo_identity(root, origin_filter=trust.origin_allowed)
+    try:
+        graph, _, stale_index = _open_for_analysis(args, root, name, trust=trust)
     except SystemExit as exit_exc:
         message = exit_exc.args[0] if exit_exc.args and isinstance(exit_exc.args[0], str) else ""
         print(message or "phrour-repograph: cannot open the database", file=sys.stderr)
@@ -624,6 +682,81 @@ def _cmd_export(args) -> int:
     return 0
 
 
+def _cmd_provenance(args) -> int:
+    """Everything the store knows about why one node exists. Read-only, deterministic."""
+    if not Path(args.db).exists():
+        print(_missing_db(args.db), file=sys.stderr)
+        return 4
+    graph = Graph.open_readonly(args.db)
+    try:
+        node = graph.get(args.key)
+        if node is None:
+            print(f"phrour-repograph: unknown node key {printable(args.key)}", file=sys.stderr)
+            print(f"next: phrour-repograph --db {args.db} query --name {printable(args.key)}", file=sys.stderr)
+            return 2
+        file_record = None
+        if node["repo"] and node["path"]:
+            file_record = graph.file_record(node["repo"], node["path"])
+        limit = 200
+        edges_in = [item["edge"] for item in graph.neighbors(args.key, "in")[:limit]]
+        edges_out = [item["edge"] for item in graph.neighbors(args.key, "out")[:limit]]
+        data = {
+            "key": args.key,
+            "node": node,
+            "file": file_record,
+            "edges_in": edges_in,
+            "edges_out": edges_out,
+            "truncated": len(edges_in) >= limit or len(edges_out) >= limit,
+            "run": {
+                "tool_version": graph.meta_value("tool_version"),
+                "ontology": graph.meta_value("ontology"),
+                "repo_roots": graph.repo_roots(node["repo"]) if node["repo"] else [],
+            },
+        }
+    finally:
+        graph.close()
+    if args.json:
+        _emit(data, True)
+        return 0
+    print(f"key: {printable(str(data['key']))}")
+    where = f"  {printable(str(node['repo']))}:{printable(str(node['path']))}"
+    if node["line"] is not None:
+        where += f":{node['line']}"
+    print(f"node: {node['kind']} {printable(str(node['name']))}{where}")
+    if file_record:
+        print(
+            f"file: sha256={file_record['sha256']} size={file_record['size']}B "
+            f"indexer={printable(str(file_record['indexer']))} indexed_at={file_record['indexed_at']}"
+        )
+    else:
+        print("file: none (repo-level or inferred node: provenance lives in the edges)")
+    print(f"why: {len(edges_in)} edge(s) in, {len(edges_out)} edge(s) out")
+    for edge in edges_in:
+        _print_provenance_edge(edge, "<-")
+    for edge in edges_out:
+        _print_provenance_edge(edge, "->")
+    if data["truncated"]:
+        print("  ... edge list truncated; use --json (200 per direction)")
+    print(
+        f"run: tool {data['run']['tool_version']} ontology {data['run']['ontology']} "
+        f"roots: {', '.join(printable(r) for r in data['run']['repo_roots']) or '-'}"
+    )
+    return 0
+
+
+def _print_provenance_edge(edge: dict, marker: str) -> None:
+    other = edge["dst"] if marker == "->" else edge["src"]
+    attrs = edge["attrs"] if isinstance(edge["attrs"], dict) else {}
+    recipe = attrs.get("recipe")
+    extra = f" recipe={recipe}" if recipe else ""
+    if edge["path"]:
+        extra += f" at {printable(str(edge['path']))}:{edge['line'] if edge['line'] is not None else '?'}"
+    print(
+        f"  {marker} {edge['kind']} {printable(str(other))} "
+        f"[{edge['provenance']} conf={edge['confidence']:.2f}{extra}]"
+    )
+
+
 def _cmd_mcp(args) -> int:
     try:
         from .mcp import serve
@@ -643,6 +776,7 @@ COMMANDS = {
     "search": _cmd_search,
     "trace": _cmd_trace,
     "paths": _cmd_paths,
+    "provenance": _cmd_provenance,
     "impact": _cmd_impact,
     "select-tests": _cmd_select_tests,
     "detections": _cmd_detections,
