@@ -5,6 +5,22 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Fixed (Strix review of PR #29, round 1)
+- `provenance` prints every store-derived value through `printable()`: a crafted exported
+  database can no longer put escape or carriage-return bytes into the `file:` or `run:` lines
+  an analyst is reading. The attrs reader now accepts control bytes inside JSON strings
+  (`strict=False`) and turns unparseable attrs into a visible `attrs_invalid` marker instead
+  of crashing the read.
+- `_stale_paths` looks up records by the NFC-canonical key, the form indexing writes:
+  a file whose on-disk name is not NFC is now content-verified, so a modified tree cannot
+  keep reporting `stale_index: false`.
+- The MCP server builds the same trust config as the CLI and threads its origin allowlist
+  into `analyze_change` and `select_tests`: an origin outside the allowlist now resolves the
+  same key the CLI indexed, so the server answers for the repository instead of returning a
+  successful, empty result for a checkout whose identity fell back to name+hash.
+- Windows CI: the terminal-forging test that created a file named with ESC skips on Windows,
+  which forbids such names; the crafted-store test covers the same promise on all platforms.
+
 ### Added (M4 trust model)
 - `phrour_repograph.trust`: operator-side trust configuration - an origin allowlist and
   ordered ignore rules - read from `$PHROUR_REPOGRAPH_CONFIG`, `$XDG_CONFIG_HOME/phrour-repograph/config.toml`

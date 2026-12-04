@@ -279,6 +279,15 @@ def load_operator_config() -> TrustConfig:
     return load_toml(path)
 
 
+def load_trust(trust_file: str | Path | None = None, cli_ignore: list[str] | None = None) -> TrustConfig:
+    """One entry for every caller (CLI, MCP server): operator config, then --trust-file, then CLI patterns."""
+    base = load_operator_config()
+    extra = load_toml(Path(trust_file)) if trust_file else None
+    config = merge(base, extra, list(cli_ignore or []))
+    config.validate()
+    return config
+
+
 def merge(base: TrustConfig, extra: TrustConfig | None = None, cli_ignore: list[str] | None = None) -> TrustConfig:
     """Layer configs: base first, then `extra`, then CLI patterns. Order = priority."""
     return TrustConfig(

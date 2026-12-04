@@ -7,6 +7,7 @@ docs/trust-model.md; each block of tests pins one documented rule.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import unicodedata
@@ -272,6 +273,55 @@ def test_broken_pattern_in_config_is_a_clear_error(tmp_path: Path) -> None:
     assert code == 2
 
 
+# -- staleness obeys the same canonical keys as indexing -------------------------
+
+
+def test_stale_paths_content_verifies_non_nfc_names(tmp_path: Path) -> None:
+    from phrour_repograph.cli import _stale_paths
+
+    nfc = unicodedata.normalize("NFC", "café")
+    nfd = unicodedata.normalize("NFD", "café")
+    if nfc == nfd:
+        pytest.skip("this filesystem folds normalisation forms")
+    repo = tmp_path / "repo"
+    write(repo, "a.py", "x = 1\n")
+    write(repo, f"{nfd}/b.py", "y = 2\n")
+    graph = Graph(tmp_path / "g.db")
+    index_repository(graph, repo)
+    name = repo_identity(repo)
+    assert _stale_paths(graph, repo, name) == [], "a clean tree with an NFD name must not look stale"
+    (repo / nfd / "b.py").write_text("y = 999\n", encoding="utf-8")
+    stale = _stale_paths(graph, repo, name)
+    assert len(stale) == 1, "a modified NFD-named file must be caught, not skipped by the lookup"
+    graph.close()
+
+
+# -- the MCP server obeys the allowlist -----------------------------------------
+
+
+def test_mcp_analysis_resolves_the_indexed_identity(tmp_path: Path) -> None:
+    from phrour_repograph import mcp
+
+    repo = tmp_path / "thing"
+    init_origin(repo, "https://github.com/acme/thing.git")
+    blocked = TrustConfig(allowed_origins=["gitlab.example/*"])
+    graph = Graph(tmp_path / "g.db")
+    summary = index_repository(graph, repo, trust=blocked)
+    graph.close()
+    store = Graph.open_readonly(tmp_path / "g.db")
+    try:
+        wrong = mcp.analyze_change(store, str(repo.resolve()), None, ["a.py"])
+        assert wrong["repo"] == "github.com/acme/thing"  # ungated: a key nobody indexed
+        assert wrong["changed_nodes"] == []
+        right = mcp.analyze_change(
+            store, str(repo.resolve()), None, ["a.py"], origin_filter=blocked.origin_allowed
+        )
+        assert right["repo"] == summary.repo
+        assert right["changed_nodes"], "the indexed checkout must answer, not silently be empty"
+    finally:
+        store.close()
+
+
 # -- provenance ------------------------------------------------------------------
 
 
@@ -298,6 +348,36 @@ def test_provenance_shows_file_and_edges(tmp_path: Path, capsys) -> None:
 
 
 def test_provenance_output_cannot_forge_the_terminal(tmp_path: Path, capsys) -> None:
+    # a crafted database, not a crafted file name: every store column must pass
+    # printable() on the way out, because an exported store is untrusted input
+    import sqlite3
+
+    repo = tmp_path / "repo"
+    write(repo, "docker-compose.yml", COMPOSE)
+    db = str(tmp_path / "g.db")
+    assert main(["--db", db, "index", str(repo)]) == 0
+    capsys.readouterr()
+    raw = sqlite3.connect(db)
+    raw.execute("UPDATE meta SET value = ? WHERE key = 'tool_version'", ("0.0.0\x1b[31mFORGED\r",))
+    raw.execute("UPDATE files SET sha256 = ?, indexed_at = ?", ("ab" * 31 + "\x1bef", "2026-01-01T00:00:00Z\r\x1b[0m"))
+    raw.execute("UPDATE edges SET provenance = ? WHERE kind = 'defines'", ("observed\x1b[31m",))
+    # a JSON-escaped ESC: valid JSON, hostile once decoded. The next row writes attrs
+    # that are not JSON at all: reads must mark it, never traceback.
+    raw.execute("UPDATE edges SET attrs = ? WHERE kind = 'defines'", (r'{"recipe": "R\u001b[31m"}',))
+    raw.execute("UPDATE edges SET attrs = ? WHERE kind = 'contains'", ("not json{{",))
+    raw.commit()
+    raw.close()
+    code = main(["--db", db, "provenance", "service:repo:api"])
+    assert code == 0
+    out = capsys.readouterr().out
+    assert "\x1b" not in out and "\r" not in out
+    assert "\\x1b" in out
+    code = main(["--db", db, "provenance", "file:repo:docker-compose.yml", "--json"])
+    assert code == 0
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows cannot create a file named with ESC")
+def test_provenance_escapes_adversarial_file_names(tmp_path: Path, capsys) -> None:
     repo = tmp_path / "repo"
     write(repo, "docker-compose.yml", COMPOSE)
     weird = "x\x1b[31m.py"

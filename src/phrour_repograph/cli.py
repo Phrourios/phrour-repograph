@@ -16,8 +16,8 @@ from pathlib import Path
 from . import __version__
 from .graph import Graph
 from .impact import HIGHLIGHT_KINDS, analyze, changed_files_from_git, is_security_highlight
-from .index import index_repository, index_workspace, iter_files, repo_identity, sha256_file
-from .trust import TrustConfig, TrustConfigError, load_operator_config, load_toml, merge
+from .index import canonical_path, index_repository, index_workspace, iter_files, repo_identity, sha256_file
+from .trust import TrustConfig, TrustConfigError, load_trust
 from .model import printable
 from .recipes import detections, tests_for, uncovered
 from .report import build_record, write_record
@@ -201,13 +201,12 @@ def _add_trust_flags(parser) -> None:
 def _build_trust(args) -> TrustConfig:
     """Operator config, then --trust-file, then --ignore patterns. Errors exit, never guess."""
     try:
-        base = load_operator_config()
-        extra = load_toml(Path(args.trust_file)) if getattr(args, "trust_file", None) else None
-        trust = merge(base, extra, list(getattr(args, "ignore", [])))
-        trust.validate()
+        return load_trust(
+            getattr(args, "trust_file", None), list(getattr(args, "ignore", []))
+        )
     except TrustConfigError as exc:
         raise SystemExit(f"phrour-repograph: {exc}") from exc
-    return trust
+    return TrustConfig()
 
 
 def _cmd_index(args) -> int:
@@ -443,15 +442,19 @@ def _stale_paths(graph: Graph, root: Path, repo: str, ignore=None) -> list[str]:
     seen: set[str] = set()
     for path in iter_files(root, ignore=ignore):
         try:
-            relative = path.relative_to(root).as_posix()
+            raw_relative = path.relative_to(root).as_posix()
         except ValueError:
             continue
+        # the store keys file records NFC-canonical (index.canonical_path): look them
+        # up the same way, or a non-NFC name is never content-verified. Read the file
+        # at its real path, report it as walked.
+        relative = canonical_path(raw_relative)
         record = records.get(relative)
         if record is None:
             continue
         seen.add(relative)
         if sha256_file(path) != record["sha256"]:
-            stale.append(relative)
+            stale.append(raw_relative)
             break
     if not stale:
         for relative in sorted(records):
@@ -722,11 +725,14 @@ def _cmd_provenance(args) -> int:
     where = f"  {printable(str(node['repo']))}:{printable(str(node['path']))}"
     if node["line"] is not None:
         where += f":{node['line']}"
-    print(f"node: {node['kind']} {printable(str(node['name']))}{where}")
+    # every store-derived value passes printable(): an exported database is untrusted
+    # input too, and no column may forge the report an analyst is reading
+    print(f"node: {printable(str(node['kind']))} {printable(str(node['name']))}{where}")
     if file_record:
         print(
-            f"file: sha256={file_record['sha256']} size={file_record['size']}B "
-            f"indexer={printable(str(file_record['indexer']))} indexed_at={file_record['indexed_at']}"
+            f"file: sha256={printable(str(file_record['sha256']))} size={file_record['size']}B "
+            f"indexer={printable(str(file_record['indexer']))} "
+            f"indexed_at={printable(str(file_record['indexed_at']))}"
         )
     else:
         print("file: none (repo-level or inferred node: provenance lives in the edges)")
@@ -738,7 +744,8 @@ def _cmd_provenance(args) -> int:
     if data["truncated"]:
         print("  ... edge list truncated; use --json (200 per direction)")
     print(
-        f"run: tool {data['run']['tool_version']} ontology {data['run']['ontology']} "
+        f"run: tool {printable(str(data['run']['tool_version']))} "
+        f"ontology {printable(str(data['run']['ontology']))} "
         f"roots: {', '.join(printable(r) for r in data['run']['repo_roots']) or '-'}"
     )
     return 0
@@ -748,12 +755,12 @@ def _print_provenance_edge(edge: dict, marker: str) -> None:
     other = edge["dst"] if marker == "->" else edge["src"]
     attrs = edge["attrs"] if isinstance(edge["attrs"], dict) else {}
     recipe = attrs.get("recipe")
-    extra = f" recipe={recipe}" if recipe else ""
+    extra = f" recipe={printable(str(recipe))}" if recipe else ""
     if edge["path"]:
         extra += f" at {printable(str(edge['path']))}:{edge['line'] if edge['line'] is not None else '?'}"
     print(
-        f"  {marker} {edge['kind']} {printable(str(other))} "
-        f"[{edge['provenance']} conf={edge['confidence']:.2f}{extra}]"
+        f"  {marker} {printable(str(edge['kind']))} {printable(str(other))} "
+        f"[{printable(str(edge['provenance']))} conf={edge['confidence']:.2f}{extra}]"
     )
 
 
@@ -764,7 +771,12 @@ def _cmd_mcp(args) -> int:
         print("phrour-repograph: the MCP server is not installed yet", file=sys.stderr)
         print("next: phrour-repograph stats", file=sys.stderr)
         return 2
-    serve(db=args.db)
+    try:
+        trust = load_trust()
+    except TrustConfigError as exc:
+        print(f"phrour-repograph: {exc}", file=sys.stderr)
+        return 2
+    serve(db=args.db, trust=trust)
     return 0
 
 
