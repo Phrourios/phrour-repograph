@@ -105,6 +105,12 @@ that stay the same from run to run and from agent to agent?
   gets the directory name plus a short hash of its path, so two same-named folders stay apart
   and one folder stays stable. A plain (non-git) directory keeps its name. `--repo NAME`
   overrides. `stats --json` lists every repo in the database and its counts.
+- Trust model: operator-side ignore rules (`--ignore`, config `ignore.paths`) and an origin
+  allowlist (`trust.allowed_origins`). Nothing inside an indexed repository configures the
+  indexer, so a project cannot hide its own manifests. See `docs/trust-model.md`.
+- Provenance: `provenance KEY` answers why the store believes a node exists - file record
+  with sha256, justifying edges with recipe, confidence and line, and the run context.
+  Read-only, printable-escaped, `--json` for scripts.
 - Measured on 2026-11-28 on the development workstation: 12 repositories, 318 files, 1384 nodes and 2602 edges in
   0.28 s.
 
@@ -236,6 +242,14 @@ Every edge carries a provenance and a confidence. The tiers are fixed:
 
 `--min-confidence` (CLI and MCP) drops edges below the threshold before walking, so a review
 prompt built only from observed links is one flag away.
+
+## Trust model, in three lines
+
+The indexed tree is data, never configuration: no committed file changes how the indexer runs,
+because a project that could would hide the evidence you came for. Ignore rules and the origin
+allowlist come from the operator (config, `--trust-file`, `--ignore`) and are reported in every
+summary. `provenance KEY` shows the file record and the edges behind any claim the graph makes.
+Full model, pattern language and threat notes: [`docs/trust-model.md`](docs/trust-model.md).
 
 ## Boundary with ExploitGraph
 

@@ -714,13 +714,29 @@ def _verify_objects(conn: sqlite3.Connection, path: Path) -> None:
         )
 
 
+def _attrs(raw: str | None) -> dict:
+    """Parse a stored attrs column without ever crashing a read.
+
+    `strict=False` accepts control bytes inside strings: a hostile exported store may
+    carry them, and every consumer escapes again at print time. Unparseable or
+    non-object JSON becomes a visible marker, not a traceback and not a silent {}
+    """
+    try:
+        value = json.loads(raw or "{}", strict=False)
+    except json.JSONDecodeError:
+        return {"attrs_invalid": True}
+    if not isinstance(value, dict):
+        return {"attrs_invalid": True, "attrs_value": value}
+    return value
+
+
 def _node_row(row: sqlite3.Row) -> dict:
     data = dict(row)
-    data["attrs"] = json.loads(data.get("attrs") or "{}")
+    data["attrs"] = _attrs(data.get("attrs"))
     return data
 
 
 def _edge_row(row: sqlite3.Row) -> dict:
     data = dict(row)
-    data["attrs"] = json.loads(data.get("attrs") or "{}")
+    data["attrs"] = _attrs(data.get("attrs"))
     return data
