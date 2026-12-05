@@ -52,7 +52,7 @@ The release waits on the version bump, the tag and the publish workflow.
 
 Check: `python3 -m pytest -q` passes offline, and CI is green on `main`.
 
-## Next: 0.3.0 — snapshots, watch and the read-only UI
+## Next: 0.3.0: snapshots, watch and the read-only UI
 
 - **Graph snapshots and `compare`.** Record immutable snapshot metadata per index run and add a
   `compare` command naming added, removed and changed nodes and edges between two snapshots or
