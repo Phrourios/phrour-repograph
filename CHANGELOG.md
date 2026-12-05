@@ -5,6 +5,46 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Fixed (Strix review of PR #29, round 1)
+- `provenance` prints every store-derived value through `printable()`: a crafted exported
+  database can no longer put escape or carriage-return bytes into the `file:` or `run:` lines
+  an analyst is reading. The attrs reader now accepts control bytes inside JSON strings
+  (`strict=False`) and turns unparseable attrs into a visible `attrs_invalid` marker instead
+  of crashing the read.
+- `_stale_paths` looks up records by the NFC-canonical key, the form indexing writes:
+  a file whose on-disk name is not NFC is now content-verified, so a modified tree cannot
+  keep reporting `stale_index: false`.
+- The MCP server builds the same trust config as the CLI and threads its origin allowlist
+  into `analyze_change` and `select_tests`: an origin outside the allowlist now resolves the
+  same key the CLI indexed, so the server answers for the repository instead of returning a
+  successful, empty result for a checkout whose identity fell back to name+hash.
+- Windows CI: the terminal-forging test that created a file named with ESC skips on Windows,
+  which forbids such names; the crafted-store test covers the same promise on all platforms.
+
+### Added (M4 trust model)
+- `phrour_repograph.trust`: operator-side trust configuration - an origin allowlist and
+  ordered ignore rules - read from `$PHROUR_REPOGRAPH_CONFIG`, `$XDG_CONFIG_HOME/phrour-repograph/config.toml`
+  or `~/.config/phrour-repograph/config.toml`, optionally layered with `--trust-file` and
+  repeated `--ignore PATTERN` flags. Nothing in an indexed repository configures the indexer:
+  a committed `repograph.toml` or ignore file is never read, so a project cannot hide its own
+  manifests from the graph. A bad file or pattern is a hard error naming the file, never a
+  silently dropped rule.
+- Ignore rules (`vendor/`, `*.min.js`, `/docs/`, `gen/**`, `**/snapshots`, `!re-include`):
+  matching files are never read or hashed, matching directories are pruned from the walk, and
+  patterns match both the raw and NFC-normalised path so Unicode normalisation cannot smuggle
+  a file past a rule. Re-indexing under a new rule removes what it now ignores. `index`,
+  `impact` and `select-tests` all obey the same rules; summaries report `skipped_ignore` and
+  `skipped_ignore_dirs`.
+- `[trust] allowed_origins`: an origin slug outside the allowlist no longer yields repository
+  identity; the checkout falls back to the name+path-hash form. A mirror, fork farm or hostile
+  submodule URL cannot merge a foreign tree into a project's key space.
+- `provenance KEY`: one command answers why the store believes a node exists - the file record
+  (sha256, indexer, `indexed_at`), every justifying edge with provenance, confidence, recipe
+  and source line, and the run context (tool version, ontology, recorded working trees).
+  Read-only via the schema allowlist; all output printable-escaped.
+- `docs/trust-model.md`: the boundaries, the pattern language, and what each control costs
+  an attacker.
+
 
 ### Fixed (Strix review of PR #28, round 7)
 - A demoted survivor (path-less service kept alive by another file's edge) now

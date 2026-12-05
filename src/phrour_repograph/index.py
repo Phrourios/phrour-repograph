@@ -20,6 +20,7 @@ from .graph import Graph
 from .indexers import docs, infra, python_indexer, rules
 from .model import Edge, Node, printable, repo_key
 from .modulemap import canonical_dotted
+from .trust import TrustConfig, TrustConfigError  # noqa: F401 (re-exported for cli)
 
 SKIP_DIRS = {
     ".git",
@@ -62,6 +63,8 @@ class Summary:
     unchanged: int = 0
     skipped_secret: int = 0
     skipped_large: int = 0
+    skipped_ignore: int = 0
+    skipped_ignore_dirs: int = 0
     failed: int = 0
     nodes: int = 0
     edges: int = 0
@@ -76,6 +79,8 @@ class Summary:
             "unchanged": self.unchanged,
             "skipped_secret": self.skipped_secret,
             "skipped_large": self.skipped_large,
+            "skipped_ignore": self.skipped_ignore,
+            "skipped_ignore_dirs": self.skipped_ignore_dirs,
             "failed": self.failed,
             "nodes": self.nodes,
             "edges": self.edges,
@@ -97,14 +102,23 @@ def _dotted(path: Path, root: Path) -> str | None:
     return canonical_dotted(path.relative_to(root).as_posix())
 
 
-def iter_files(root: Path):
+def iter_files(root: Path, ignore=None, on_ignore=None, on_ignore_dir=None):
     """Walk the tree once, skipping build, VCS and nested-repository directories.
 
     A child directory that holds its own `.git` is a separate repository: it is indexed on its own
     with `--workspace`, never folded into this repository's file set.
+
+    `ignore` (an `IgnoreSet`) drops operator-ignored paths: matching directories are not walked
+    and matching files are never read or hashed. Patterns are matched against both the raw
+    walked path and its NFC canonical form, so a name cannot dodge a rule by changing
+    Unicode normalisation form. `on_ignore(relative_path)` is called for each dropped file
+    and `on_ignore_dir(relative_dir)` for each pruned directory: pruned contents are never
+    read, so they are counted as directories, never as an invented file total.
     """
     for current, dirs, files in os.walk(root):
         current_path = Path(current)
+        rel_dir = current_path.relative_to(root)
+        prefix = "" if rel_dir == Path(".") else rel_dir.as_posix() + "/"
         kept = []
         for name in sorted(dirs):
             child = current_path / name
@@ -112,12 +126,24 @@ def iter_files(root: Path):
                 continue
             if (child / ".git").exists():
                 continue
+            if ignore is not None:
+                rel_child = prefix + name
+                if ignore.prunes(rel_child) or ignore.prunes(canonical_path(rel_child)):
+                    if on_ignore_dir is not None:
+                        on_ignore_dir(rel_child)
+                    continue
             kept.append(name)
         dirs[:] = kept
         for name in sorted(files):
             path = current_path / name
             if path.is_symlink() or not path.is_file():
                 continue
+            if ignore is not None:
+                rel_file = prefix + name
+                if ignore.matches(rel_file) or ignore.matches(canonical_path(rel_file)):
+                    if on_ignore is not None:
+                        on_ignore(rel_file)
+                    continue
             yield path
 
 
@@ -442,7 +468,7 @@ def _normalize_origin(url: str) -> str | None:
     return f"{host}/{path}"
 
 
-def repo_identity(root: Path, *, trust_origin: bool = True) -> str:
+def repo_identity(root: Path, *, trust_origin: bool = True, origin_filter=None) -> str:
     """The repository's stable name: origin slug, or directory name plus path hash.
 
     A git checkout with a remote is that remote: two checkouts of one project share keys
@@ -450,6 +476,10 @@ def repo_identity(root: Path, *, trust_origin: bool = True) -> str:
     checkout without a remote gets the directory name plus a short hash of the resolved
     path: distinct paths never collide, the same path stays stable across runs. Plain
     directories (no `.git`) keep the bare directory name, as before: they are not checkouts.
+
+    `origin_filter(slug) -> bool` (the trust allowlist) gates the slug: an origin outside
+    the allowlist falls back to the name+hash identity, so an unapproved host can never
+    merge a checkout into a project's key space.
     """
     root = root.resolve()
     if (root / ".git").exists():
@@ -466,6 +496,8 @@ def repo_identity(root: Path, *, trust_origin: bool = True) -> str:
         except (OSError, subprocess.TimeoutExpired):
             url = ""
         slug = _normalize_origin(url) if (url and trust_origin) else None
+        if slug and origin_filter is not None and not origin_filter(slug):
+            slug = None
         if slug:
             return slug
         digest = hashlib.sha256(str(root).encode("utf-8")).hexdigest()[:8]
@@ -484,6 +516,7 @@ def index_repository(
     force: bool = False,
     repo: str | None = None,
     trust_origin: bool = True,
+    trust: TrustConfig | None = None,
 ) -> Summary:
     root = root.resolve()
     if not root.is_dir():
@@ -493,10 +526,15 @@ def index_repository(
     # children, submodules): their origin is data inside the indexed tree, so a
     # repository can otherwise claim any other project's key by shipping a
     # .gitmodules that points elsewhere, and merge its nodes into that project.
+    # `trust` adds the operator's allowlist: an origin outside it never yields the slug.
     if repo:
         repo = unicodedata.normalize("NFC", repo)
     else:
-        identity = repo_identity(root) if trust_origin else repo_identity(root, trust_origin=False)
+        if trust_origin:
+            origin_filter = trust.origin_allowed if trust is not None else None
+            identity = repo_identity(root, origin_filter=origin_filter)
+        else:
+            identity = repo_identity(root, trust_origin=False)
         repo = unicodedata.normalize("NFC", identity)
     summary = Summary(repo=repo)
     stamp = now_iso(now)
@@ -507,7 +545,13 @@ def index_repository(
 
     # Pass 1: file list and module map, before any parsing.
     candidates: list[Path] = []
-    for path in iter_files(root):
+    ignore_set = trust.ignore_set() if trust is not None else None
+    for path in iter_files(
+        root,
+        ignore=ignore_set,
+        on_ignore=lambda _rel: _bump(summary, "skipped_ignore"),
+        on_ignore_dir=lambda _rel: _bump(summary, "skipped_ignore_dirs"),
+    ):
         if _secret_like(path):
             summary.skipped_secret += 1
             continue
@@ -620,11 +664,14 @@ def index_repository(
     return summary
 
 
-def index_workspace(graph: Graph, root: Path, *, now: str | None = None, force: bool = False) -> list[dict]:
+def index_workspace(
+    graph: Graph, root: Path, *, now: str | None = None, force: bool = False, trust: TrustConfig | None = None
+) -> list[dict]:
     """Index the root repository, when it is one, and every child git repository.
 
     Nested repositories are never folded into the parent: each keeps its own name and keys, so a
-    query can tell which project an answer comes from.
+    query can tell which project an answer comes from. The operator trust config applies to
+    every tree the call touches: ignore rules especially, so one run cannot half-obey them.
     """
     root = root.resolve()
     if not root.is_dir():
@@ -632,11 +679,17 @@ def index_workspace(graph: Graph, root: Path, *, now: str | None = None, force: 
     summaries: list[Summary] = []
     if (root / ".git").exists():
         # The root was named by the operator, so its own origin is theirs.
-        summaries.append(index_repository(graph, root, now=now, force=force))
+        summaries.append(index_repository(graph, root, now=now, force=force, trust=trust))
     for child in sorted(root.iterdir()):
         if child.is_dir() and (child / ".git").exists() and child.name not in SKIP_DIRS:
-            summaries.append(index_repository(graph, child, now=now, force=force, trust_origin=False))
+            summaries.append(
+                index_repository(graph, child, now=now, force=force, trust_origin=False, trust=trust)
+            )
     return [summary.as_dict() for summary in summaries]
+
+
+def _bump(summary: Summary, field_name: str) -> None:
+    setattr(summary, field_name, getattr(summary, field_name) + 1)
 
 
 def summary_json(summaries: list[dict]) -> str:
