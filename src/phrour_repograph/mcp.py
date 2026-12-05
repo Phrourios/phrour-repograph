@@ -32,6 +32,7 @@ from typing import Any
 
 from . import __version__
 from .index import repo_identity
+from .trust import TrustConfig, TrustConfigError, load_trust
 from .graph import Graph
 from .impact import Impact, analyze as analyze_impact, changed_files_from_git
 
@@ -197,13 +198,23 @@ def _changed(root: Path, since: str | None, files: list[str] | None) -> list[str
         raise RpcError(-32603, str(error)) from error
 
 
-def _impact(graph: Graph, root: str, since: str | None, files: list[str] | None) -> Impact:
+def _impact(
+    graph: Graph,
+    root: str,
+    since: str | None,
+    files: list[str] | None,
+    *,
+    origin_filter=None,
+) -> Impact:
     base = Path(root).expanduser()
     if not base.is_dir():
         raise RpcError(-32602, f"root is not a directory: {root}")
     changed = _changed(base, since, files)
     try:
-        return analyze_impact(graph, repo_identity(base.resolve()), changed)
+        # the operator origin allowlist gates identity here exactly as it does in the
+        # CLI: without it an excluded origin reads a different repo key, and the
+        # client sees a successful, empty answer for an indexed repository
+        return analyze_impact(graph, repo_identity(base.resolve(), origin_filter=origin_filter), changed)
     except ValueError as error:
         raise RpcError(-32602, str(error)) from error
 
@@ -236,17 +247,21 @@ def _trace(graph: Graph, key: str, depth: int, direction: str) -> list[dict]:
     return results
 
 
-def analyze_change(graph: Graph, root: str, since: str | None, files: list[str] | None) -> dict:
+def analyze_change(
+    graph: Graph, root: str, since: str | None, files: list[str] | None, *, origin_filter=None
+) -> dict:
     """Changed nodes plus everything the graph says they reach, with the tests."""
-    impact = _impact(graph, root, since, files)
+    impact = _impact(graph, root, since, files, origin_filter=origin_filter)
     payload = impact.as_dict()
     payload["impacted"] = payload.pop("affected")
     return payload
 
 
-def select_tests(graph: Graph, root: str, since: str | None, files: list[str] | None) -> dict:
+def select_tests(
+    graph: Graph, root: str, since: str | None, files: list[str] | None, *, origin_filter=None
+) -> dict:
     """Tests that reach a changed node, with the file list a runner can use."""
-    impact = _impact(graph, root, since, files)
+    impact = _impact(graph, root, since, files, origin_filter=origin_filter)
     return {
         "repo": impact.repo,
         "changed_files": impact.changed_files,
@@ -256,7 +271,7 @@ def select_tests(graph: Graph, root: str, since: str | None, files: list[str] | 
     }
 
 
-def call_tool(graph: Graph, name: str, arguments: dict) -> dict:
+def call_tool(graph: Graph, name: str, arguments: dict, *, origin_filter=None) -> dict:
     if name == "query_graph":
         limit = int(arguments.get("limit") or 200)
         if limit < 1 or limit > 1000:
@@ -294,13 +309,17 @@ def call_tool(graph: Graph, name: str, arguments: dict) -> dict:
         root = arguments.get("root")
         if not root:
             return _error_text("root is required")
-        payload = analyze_change(graph, root, arguments.get("since"), arguments.get("files"))
+        payload = analyze_change(
+            graph, root, arguments.get("since"), arguments.get("files"), origin_filter=origin_filter
+        )
         return _json_text(payload)
     if name == "select_tests":
         root = arguments.get("root")
         if not root:
             return _error_text("root is required")
-        payload = select_tests(graph, root, arguments.get("since"), arguments.get("files"))
+        payload = select_tests(
+            graph, root, arguments.get("since"), arguments.get("files"), origin_filter=origin_filter
+        )
         return _json_text(payload)
     raise RpcError(-32602, f"unknown tool: {name}")
 
@@ -313,7 +332,7 @@ def _modern_meta(params: dict) -> dict | None:
     return None
 
 
-def handle(request: Any, graph: Graph) -> dict | None:
+def handle(request: Any, graph: Graph, *, origin_filter=None) -> dict | None:
     """Answer one JSON-RPC message. Return None for notifications."""
     if not isinstance(request, dict):
         return _failure(None, -32600, "invalid request")
@@ -330,7 +349,7 @@ def handle(request: Any, graph: Graph) -> dict | None:
     modern = meta is not None or method == "server/discover"
     try:
         if modern:
-            return _handle_modern(message_id, method, params, meta or {}, graph)
+            return _handle_modern(message_id, method, params, meta or {}, graph, origin_filter=origin_filter)
         if method == "initialize":
             requested = params.get("protocolVersion")
             if requested != LEGACY_VERSION:
@@ -354,7 +373,7 @@ def handle(request: Any, graph: Graph) -> dict | None:
         if method == "tools/list":
             return _success(message_id, {"tools": TOOLS})
         if method == "tools/call":
-            return _success(message_id, _call_from_params(graph, params))
+            return _success(message_id, _call_from_params(graph, params, origin_filter=origin_filter))
         return _failure(message_id, -32601, f"method not found: {method}")
     except RpcError as error:
         return _failure(message_id, error.code, error.message, error.data)
@@ -363,7 +382,9 @@ def handle(request: Any, graph: Graph) -> dict | None:
         return _failure(message_id, -32603, "internal error")
 
 
-def _handle_modern(message_id: Any, method: str, params: dict, meta: dict, graph: Graph) -> dict:
+def _handle_modern(
+    message_id: Any, method: str, params: dict, meta: dict, graph: Graph, *, origin_filter=None
+) -> dict:
     """Stateless 2026-07-28 handling. Version mismatches answer -32022 with the list."""
     requested = meta.get(META_VERSION_KEY)
     if requested is not None and requested not in SUPPORTED_PROTOCOLS:
@@ -401,18 +422,23 @@ def _handle_modern(message_id: Any, method: str, params: dict, meta: dict, graph
             _with_modern_meta({"tools": TOOLS, "resultType": "complete", "ttlMs": TTL_MS, "cacheScope": CACHE_SCOPE}),
         )
     if method == "tools/call":
-        return _success(message_id, _with_modern_meta(dict(_call_from_params(graph, params), resultType="complete")))
+        return _success(
+            message_id,
+            _with_modern_meta(
+                dict(_call_from_params(graph, params, origin_filter=origin_filter), resultType="complete")
+            ),
+        )
     raise RpcError(-32601, f"method not found: {method}")
 
 
-def _call_from_params(graph: Graph, params: dict) -> dict:
+def _call_from_params(graph: Graph, params: dict, *, origin_filter=None) -> dict:
     name = params.get("name")
     arguments = params.get("arguments") or {}
     if not isinstance(name, str) or not isinstance(arguments, dict):
         raise RpcError(-32602, "name and arguments are required")
     arguments = dict(arguments)
     arguments.pop("_meta", None)
-    return call_tool(graph, name, arguments)
+    return call_tool(graph, name, arguments, origin_filter=origin_filter)
 
 
 def _with_modern_meta(result: dict) -> dict:
@@ -438,14 +464,25 @@ def _default_db() -> str:
     return str(candidate) if candidate.exists() else "graph.db"
 
 
-def serve(db_path: str | Path | None = None, *, db: str | Path | None = None, stdin=None, stdout=None) -> None:
+def serve(
+    db_path: str | Path | None = None,
+    *,
+    db: str | Path | None = None,
+    stdin=None,
+    stdout=None,
+    trust: TrustConfig | None = None,
+) -> None:
     """Read JSON-RPC messages until EOF. One line in, one line out.
 
     `db` is an alias for `db_path`, so the CLI can call `serve(db=path)`.
+    `trust` carries the operator config: its origin allowlist gates the repository
+    identity `analyze_change` and `select_tests` resolve, so the server answers for
+    the same key the CLI indexed.
     """
     target = db_path if db_path is not None else db
     if target is None:
         target = _default_db()
+    origin_filter = trust.origin_allowed if trust is not None else None
     source = stdin or sys.stdin
     sink = stdout or sys.stdout
     try:
@@ -465,7 +502,7 @@ def serve(db_path: str | Path | None = None, *, db: str | Path | None = None, st
             except json.JSONDecodeError as error:
                 reply = _failure(None, -32700, f"parse error: {error.msg}")
             else:
-                reply = handle(request, graph)
+                reply = handle(request, graph, origin_filter=origin_filter)
             if reply is not None:
                 sink.write(json.dumps(reply, sort_keys=True) + "\n")
                 sink.flush()
@@ -479,9 +516,15 @@ def main(argv: list[str] | None = None) -> int:
         description="PhrourRepograph MCP server over stdio. Speaks newline-delimited JSON-RPC 2.0.",
     )
     parser.add_argument("--db", required=True, help="path to the SQLite graph file")
+    parser.add_argument("--trust-file", help="extra [trust]/[ignore] TOML layered over the operator config")
     args = parser.parse_args(argv)
     try:
-        serve(args.db)
+        trust = load_trust(args.trust_file)
+    except TrustConfigError as error:
+        print(f"phrour-repograph: {error}", file=sys.stderr)
+        return 2
+    try:
+        serve(args.db, trust=trust)
     except KeyboardInterrupt:
         return 0
     return 0
