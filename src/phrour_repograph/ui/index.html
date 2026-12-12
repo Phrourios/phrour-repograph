@@ -8,11 +8,16 @@
 <meta name="referrer" content="no-referrer">
 <title>PhrourRepograph</title>
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Repograph">
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
 <header class="top">
-  <a class="brand" href="#atlas" aria-label="PhrourRepograph home">
+  <a class="brand" href="#brief" aria-label="PhrourRepograph home">
     <img src="/icon.svg" alt="" width="26" height="26">
     <span class="word">Phrour<b>Repograph</b></span>
   </a>
@@ -23,35 +28,90 @@
   <div class="search" id="search">
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
     <input id="q" type="search" placeholder="Search nodes" autocomplete="off" spellcheck="false" aria-label="Search the graph">
-    <button type="button" id="mode" class="mode" aria-pressed="false" title="Text match or semantic ranking">text</button>
+    <button type="button" id="mode" class="mode x-only" aria-pressed="false" title="Text match or semantic ranking">text</button>
     <kbd>/</kbd>
     <ul id="results" class="results" role="listbox" hidden></ul>
   </div>
   <button type="button" id="live" class="live" title="Live: the page polls the store every 5 seconds">
     <span class="beat"></span><span id="live-text">connecting</span>
   </button>
+  <button type="button" id="pal-btn" class="top-btn" aria-label="Command palette" title="Command palette (Ctrl+K)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h9M5 17h11"/></svg><kbd class="hide-sm">Ctrl K</kbd></button>
+  <button type="button" id="help-btn" class="help-btn" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"><kbd>?</kbd></button>
+  <button type="button" id="menu-btn" class="top-btn" aria-label="Menu: scope, mode, install" aria-expanded="false" aria-controls="menu"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="12" cy="19" r="1.4"/></svg></button>
 </header>
 
 <nav class="rail" aria-label="Views">
-  <button data-view="changes"><svg viewBox="0 0 24 24"><path d="M12 3v3M12 18v3M4.6 6.6l2.1 2.1M17.3 15.3l2.1 2.1M3 12h3M18 12h3"/><circle cx="12" cy="12" r="4"/></svg><span>Changes</span><b class="badge" id="badge" hidden></b></button>
-  <button data-view="atlas" class="on"><svg viewBox="0 0 24 24"><circle cx="6" cy="7" r="2.5"/><circle cx="18" cy="6" r="2"/><circle cx="12" cy="17" r="3"/><path d="M8 8l3 7M16.5 7.5 13.5 15M8.4 6.8 16 6"/></svg><span>Atlas</span></button>
-  <button data-view="overview"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span>Overview</span></button>
-  <button data-view="paths"><svg viewBox="0 0 24 24"><path d="M4 18h4l4-12h4l4 6"/><circle cx="4" cy="18" r="2"/><circle cx="20" cy="12" r="2"/></svg><span>Attack paths</span></button>
+  <button data-view="brief"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12 18.5 5.5"/><circle cx="15.5" cy="9" r="1" fill="currentColor"/></svg><span>Brief</span></button>
+  <button data-view="changes"><svg viewBox="0 0 24 24"><path d="M12 3v3M12 18v3M4.6 6.6l2.1 2.1M17.3 15.3l2.1 2.1M3 12h3M18 12h3"/><circle cx="12" cy="12" r="4"/></svg><span>Changes</span><b class="rail-badge" id="badge" hidden></b></button>
+  <button data-view="atlas"><svg viewBox="0 0 24 24"><circle cx="6" cy="7" r="2.5"/><circle cx="18" cy="6" r="2"/><circle cx="12" cy="17" r="3"/><path d="M8 8l3 7M16.5 7.5 13.5 15M8.4 6.8 16 6"/></svg><span>Atlas</span></button>
+  <button data-view="review"><svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.2"/><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="12" r="2.2"/><path d="M6 8.2v7.6M8 6.5c6 0 8 2 8 3.3"/></svg><span>Review</span></button>
+  <button data-view="paths"><svg viewBox="0 0 24 24"><path d="M4 18h4l4-12h4l4 6"/><circle cx="4" cy="18" r="2"/><circle cx="20" cy="12" r="2"/></svg><span><span class="lg">Attack paths</span><span class="sm">Paths</span></span></button>
   <button data-view="impact"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.5"/><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="10"/></svg><span>Impact</span></button>
   <button data-view="network"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.5"/><path d="M12 3v6M12 15v6M3 12h6M15 12h6"/><circle cx="12" cy="3" r="1.4"/><circle cx="12" cy="21" r="1.4"/><circle cx="3" cy="12" r="1.4"/><circle cx="21" cy="12" r="1.4"/></svg><span>Network</span></button>
+  <button data-view="overview"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span>Overview</span></button>
 </nav>
 
 <main>
   <!-- Atlas: the whole store as one live node graph -->
-  <section class="view on" id="atlas">
+  <!-- Brief: one picture of exposure and what to do next -->
+  <section class="view scroll" id="brief" data-title="Brief">
+    <div class="page brief">
+      <div class="mode-pick" id="mode-pick" hidden>
+        <div><b>How do you want to use Repograph?</b><span class="muted small">You can switch at any time from the menu or with Ctrl+K.</span></div>
+        <div class="row">
+          <button type="button" class="tool" data-set-mode="guided">Guided: plain answers and next steps</button>
+          <button type="button" class="tool" data-set-mode="expert">Expert: every control and the keyboard</button>
+        </div>
+      </div>
+      <div class="verdict" id="brief-verdict"><span class="dot"></span><div><b>Reading the store…</b></div></div>
+      <div class="brief-grid">
+        <figure class="radar-box">
+          <div class="radar-stage"><canvas id="radar" role="img" aria-label="Exposure radar: each dot is a package; the closer to the centre, the closer it is to an entry point. Select a dot to open its call chains."></canvas></div>
+          <figcaption class="radar-legend" id="radar-legend"></figcaption>
+          <p class="muted small g-only">Each dot is a third-party package. The centre is your entry points: web handlers and command-line entry points. A dot near the centre is code an attacker's input can reach. Select one to see the path.</p>
+        </figure>
+        <div class="brief-side">
+          <div class="cards" id="brief-cards"></div>
+          <h2>Next steps</h2>
+          <ol class="steps" id="brief-steps"></ol>
+          <h2>Repositories by exposure</h2>
+          <ol class="repo-rank" id="brief-repos"></ol>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Review: the pull request check, from the page -->
+  <section class="view scroll" id="review" data-title="Review">
+    <div class="page">
+      <div class="hero"><div>
+        <h1>Review a branch</h1>
+        <p class="lead">What a change opens before you read the diff: new endpoints, packages that move closer to an entry point, the blast radius and the tests to run.</p>
+      </div></div>
+      <form id="rv-form" class="rv-form">
+        <label>Repository <select id="rv-repo"></select></label>
+        <label>Base <select id="rv-base"></select></label>
+        <button type="button" class="tool icon" id="rv-swap" aria-label="Swap base and head" title="Swap">⇄</button>
+        <label>Head <select id="rv-head"></select></label>
+        <div class="seg" id="rv-mode" role="group" aria-label="Compare">
+          <button type="button" data-mode="pr" class="on" title="Compare with the merge base, as a pull request shows it">As a PR</button><button type="button" data-mode="direct" title="Compare the two commits directly">Direct</button>
+        </div>
+        <button type="submit" class="primary" id="rv-run">Run review</button>
+      </form>
+      <p class="muted small" id="rv-note"></p>
+      <div id="rv-out" class="rv-out"><p class="muted">Pick two branches and run the review. It takes a few seconds; the base commit is cached for the next run.</p></div>
+    </div>
+  </section>
+
+  <section class="view" id="atlas" data-title="Atlas">
     <canvas id="atlas-canvas" aria-label="Graph of repositories, modules and security nodes"></canvas>
     <div class="hud tl">
-      <div class="chips" id="edge-chips" aria-label="Edge kinds"></div>
+      <div class="chips x-only" id="edge-chips" aria-label="Edge kinds"></div>
       <div class="row">
-        <button type="button" class="tool" id="t-inferred" aria-pressed="true" title="Show inferred edges (dashed)">Inferred</button>
+        <button type="button" class="tool x-only" id="t-inferred" aria-pressed="true" title="Show inferred edges (dashed)">Inferred</button>
         <button type="button" class="tool" id="t-color" title="Colour modules by kind or by repository">Colour: kind</button>
         <button type="button" class="tool" id="t-labels" aria-pressed="true">Labels</button>
-        <button type="button" class="tool" id="t-freeze" aria-pressed="false" title="Stop the layout (space)">Freeze</button>
+        <button type="button" class="tool x-only" id="t-freeze" aria-pressed="false" title="Stop the layout (space)">Freeze</button>
         <button type="button" class="tool" id="t-recent" aria-pressed="true" title="Ring the nodes that changed in the last 24 hours">Changed 24 h</button>
       </div>
     </div>
@@ -68,7 +128,7 @@
   </section>
 
   <!-- Changes: the reason to come back -->
-  <section class="view scroll" id="changes">
+  <section class="view scroll" id="changes" data-title="Changes">
     <div class="page">
       <div class="hero">
         <div>
@@ -104,7 +164,7 @@
   </section>
 
   <!-- Overview -->
-  <section class="view scroll" id="overview">
+  <section class="view scroll" id="overview" data-title="Overview">
     <div class="page">
       <div class="hero">
         <div>
@@ -133,7 +193,7 @@
   </section>
 
   <!-- Attack paths: the ExploitGraph bridge -->
-  <section class="view split-view" id="paths">
+  <section class="view split-view" id="paths" data-title="Attack paths">
     <div class="side scroll">
       <div class="side-head">
         <h1>Attack paths</h1>
@@ -152,14 +212,15 @@
   </section>
 
   <!-- Impact -->
-  <section class="view split-view" id="impact">
+  <section class="view split-view" id="impact" data-title="Impact">
     <div class="side scroll">
       <div class="side-head">
         <h1>Blast radius</h1>
-        <p class="muted small">Changed files in; affected nodes, security nodes and the tests to run out. Rings are hops from the change.</p>
+        <p class="muted small">Give the files a change touches. The graph shows what they reach, the security nodes in reach and the tests to run. Each ring is one hop from the change.</p>
       </div>
       <form id="impact-form" class="form">
         <label>Repository <select id="impact-repo" required></select></label>
+        <button type="button" class="tool" id="impact-last" title="Fill in the files of the newest recorded change to this repository">Files from the last change</button>
         <label>Changed files, one per line <textarea id="impact-files" rows="4" placeholder="src/app/auth.py" required></textarea></label>
         <label class="inline">Depth <input id="impact-depth" type="range" min="1" max="5" value="2"><output id="impact-depth-out">2</output></label>
         <button type="submit" class="primary">Walk the graph</button>
@@ -172,7 +233,7 @@
   </section>
 
   <!-- Network: the live ping map -->
-  <section class="view split-view" id="network">
+  <section class="view split-view" id="network" data-title="Network">
     <div class="side scroll">
       <div class="side-head">
         <h1>Live ping map</h1>
@@ -195,7 +256,48 @@
 </aside>
 
 <div id="toast" class="toast" role="status" hidden></div>
+<div class="help" id="help" role="dialog" aria-modal="true" aria-labelledby="help-title" hidden>
+  <div class="help-card">
+    <h1 id="help-title">Keyboard</h1>
+    <dl>
+      <dt><kbd>/</kbd></dt><dd>Search nodes</dd>
+      <dt><kbd>Ctrl</kbd> <kbd>K</kbd></dt><dd>Command palette: views, actions, nodes</dd>
+      <dt><kbd>1</kbd> to <kbd>8</kbd></dt><dd>Brief, Changes, Atlas, Review, Attack paths, Impact, Network, Overview</dd>
+      <dt><kbd>j</kbd> <kbd>k</kbd></dt><dd>Next and previous event in Changes</dd>
+      <dt><kbd>Enter</kbd></dt><dd>Open the selected event</dd>
+      <dt><kbd>s</kbd></dt><dd>Watch or stop watching the selected event</dd>
+      <dt><kbd>f</kbd></dt><dd>Fit the graph</dd>
+      <dt><kbd>+</kbd> <kbd>-</kbd></dt><dd>Zoom</dd>
+      <dt><kbd>Space</kbd></dt><dd>Freeze the atlas layout</dd>
+      <dt><kbd>Esc</kbd></dt><dd>Close the panel</dd>
+      <dt><kbd>?</kbd></dt><dd>This list</dd>
+    </dl>
+    <p class="muted small">A link to a selected node opens that node. Copy it from the address bar.</p>
+  </div>
+</div>
+<div class="palette" id="palette" hidden>
+  <div class="pal-card" role="dialog" aria-modal="true" aria-label="Command palette">
+    <input id="pal-q" type="text" placeholder="Go to a view, run an action, or find a node" autocomplete="off" spellcheck="false"
+      role="combobox" aria-expanded="true" aria-controls="pal-list" aria-autocomplete="list">
+    <ul id="pal-list" role="listbox"></ul>
+  </div>
+</div>
+<div class="menu" id="menu" hidden>
+  <div class="menu-card" role="dialog" aria-modal="true" aria-label="Menu">
+    <label>Repository scope <select id="menu-scope"></select></label>
+    <div><span class="muted small">Experience</span>
+      <div class="seg wide" role="group" aria-label="Experience">
+        <button type="button" data-set-mode="guided">Guided</button><button type="button" data-set-mode="expert">Expert</button>
+      </div>
+      <p class="muted small">Guided shows plain answers and next steps. Expert adds every graph control, raw keys and the keyboard.</p>
+    </div>
+    <button type="button" class="tool" id="menu-palette">Command palette <kbd>Ctrl K</kbd></button>
+    <button type="button" class="tool" id="menu-help">Keyboard shortcuts <kbd>?</kbd></button>
+    <button type="button" class="primary" id="menu-install" hidden>Install as an app</button>
+  </div>
+</div>
 <script src="/graph.js"></script>
 <script src="/app.js"></script>
+<script src="/hub.js"></script>
 </body>
 </html>
