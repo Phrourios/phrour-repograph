@@ -9,7 +9,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from .up import DEFAULT_PORT, DEFAULT_RECORD_EVERY, UpOptions, default_store, run_up, service_unit
+from .up import DEFAULT_PORT, DEFAULT_OBSERVE_EVERY, DEFAULT_RECORD_EVERY, MIN_OBSERVE_EVERY, UpOptions, default_store, run_up, service_unit
 from .watch import DEFAULT_DEBOUNCE, DEFAULT_INTERVAL
 
 
@@ -28,7 +28,10 @@ def register(sub, commands: dict) -> None:
     p_up.add_argument("--allow-host", action="append", default=[],
                       help="extra Host header to accept, e.g. the tailscale serve name (repeatable)")
     p_up.add_argument("--record-every", type=float, default=DEFAULT_RECORD_EVERY, metavar="SECONDS",
-                      help=f"seconds between history records and observe runs (default {DEFAULT_RECORD_EVERY:g})")
+                      help=f"seconds between history records (default {DEFAULT_RECORD_EVERY:g})")
+    p_up.add_argument("--observe-every", type=float, default=DEFAULT_OBSERVE_EVERY, metavar="SECONDS",
+                      help=f"seconds between observe runs, at least {MIN_OBSERVE_EVERY:g} "
+                           f"(default {DEFAULT_OBSERVE_EVERY:g})")
     p_up.add_argument("--interval", type=float, default=DEFAULT_INTERVAL, help="watch: seconds between polls")
     p_up.add_argument("--debounce", type=float, default=DEFAULT_DEBOUNCE, help="watch: quiet seconds per batch")
     p_up.add_argument("--open", action="store_true", help="open the UI in a browser")
@@ -61,6 +64,8 @@ def _service_args(args, db: Path, paths: list[Path]) -> list[str]:
         out += ["--allow-host", host]
     if args.record_every != DEFAULT_RECORD_EVERY:
         out += ["--record-every", f"{args.record_every:g}"]
+    if args.observe_every != DEFAULT_OBSERVE_EVERY:
+        out += ["--observe-every", f"{args.observe_every:g}"]
     for pattern in args.ignore:
         out += ["--ignore", pattern]
     if args.trust_file:
@@ -73,6 +78,9 @@ def _cmd_up(args) -> int:
 
     if args.record_every <= 0 or args.interval <= 0 or args.debounce < 0:
         print("phrour-repograph: --record-every and --interval must be above 0", file=sys.stderr)
+        return 2
+    if args.observe_every < MIN_OBSERVE_EVERY:
+        print(f"phrour-repograph: --observe-every must be at least {MIN_OBSERVE_EVERY:g} s", file=sys.stderr)
         return 2
     if not 0 <= args.port <= 65535:
         print("phrour-repograph: --port must be 0 to 65535", file=sys.stderr)
@@ -92,7 +100,7 @@ def _cmd_up(args) -> int:
         return 2
     options = UpOptions(
         db=db, paths=paths, trust=trust, host=args.host, port=args.port, allow_hosts=args.allow_host,
-        record_every=args.record_every, interval=args.interval, debounce=args.debounce,
+        record_every=args.record_every, observe_every=args.observe_every, interval=args.interval, debounce=args.debounce,
         open_browser=args.open, once=args.once,
     )
     try:

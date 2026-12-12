@@ -33,6 +33,8 @@ APP = "phrour-repograph"
 DEFAULT_PORT = 8765
 PORT_TRIES = 20
 DEFAULT_RECORD_EVERY = 60.0
+DEFAULT_OBSERVE_EVERY = 300.0
+MIN_OBSERVE_EVERY = 30.0  # observe probes other hosts: never every few seconds by mistake
 
 
 def default_store(env: dict | None = None, platform: str | None = None) -> Path:
@@ -93,6 +95,7 @@ class UpOptions:
     port: int = DEFAULT_PORT
     allow_hosts: list[str] = field(default_factory=list)
     record_every: float = DEFAULT_RECORD_EVERY
+    observe_every: float = DEFAULT_OBSERVE_EVERY
     interval: float = DEFAULT_INTERVAL
     debounce: float = DEFAULT_DEBOUNCE
     open_browser: bool = False
@@ -258,8 +261,11 @@ class Up:
             self.stop.set()
 
     def _record_loop(self) -> None:
+        last_observe = None
         while not self.stop.wait(self.o.record_every):
-            if self._observe is not None:
+            due = last_observe is None or time.monotonic() - last_observe >= self.o.observe_every
+            if self._observe is not None and due:
+                last_observe = time.monotonic()
                 self._run_observe()
             summary = self.record()
             if summary and summary.get("snapshot"):
@@ -289,7 +295,7 @@ class Up:
             self.say("observe off: no [observe] targets in the operator config")
             return
         self._observe = config
-        self.say(f"observe on: {len(config.targets)} target(s), every {self.o.record_every:g} s")
+        self.say(f"observe on: {len(config.targets)} target(s), every {self.o.observe_every:g} s")
 
     def _embed(self) -> None:
         from .vectors import VectorStore, backend

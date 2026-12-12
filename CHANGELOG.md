@@ -9,7 +9,7 @@ All notable changes to this project are documented here. The format follows
 - `up PATH [PATH...]` picks a store (`--db`, else the per-user data dir: XDG on Linux,
   Application Support on macOS, LOCALAPPDATA on Windows), indexes each path (a folder with
   child git repositories is indexed as a workspace), records a history baseline, then runs a
-  watcher, a record loop (`--record-every`, default 60 s) and the UI in one process. The UI
+  watcher, a record loop (`--record-every`, default 60 s), observe on its own schedule (`--observe-every`, default 300 s, at least 30 s) and the UI in one process. The UI
   binds 127.0.0.1 on port 8765 or the next free port; a non-loopback `--host` prints a
   warning. Embed runs only with the `vectors` extra; observe runs only with `[observe]`
   targets. Ctrl-C or SIGTERM exits 0 with the writer lock free.

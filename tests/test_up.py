@@ -182,3 +182,24 @@ def test_run_serves_and_stops_cleanly(tmp_path):
         pass  # released: a new writer gets it at once
     with pytest.raises(OSError):
         _get(up.url)
+
+
+def test_observe_runs_on_its_own_slower_schedule(tmp_path):
+    up = Up(UpOptions(db=tmp_path / "graph.db", paths=[], record_every=0.01, observe_every=0.25))
+    up._observe = object()
+    probes, records = [], []
+    up._run_observe = lambda: probes.append(1)
+    up.record = lambda: records.append(1)
+    worker = threading.Thread(target=up._record_loop)
+    worker.start()
+    threading.Event().wait(0.6)
+    up.stop.set()
+    worker.join(timeout=5)
+    assert len(records) >= 10  # records on every tick
+    assert 1 <= len(probes) <= 4  # probes only when observe is due
+
+
+def test_observe_every_has_a_floor(tmp_path, capsys):
+    repo = make_repo(tmp_path / "r")
+    assert main(["--db", str(tmp_path / "g.db"), "up", str(repo), "--once", "--observe-every", "5"]) == 2
+    assert "at least 30" in capsys.readouterr().err
