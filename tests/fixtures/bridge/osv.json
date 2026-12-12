@@ -1,0 +1,154 @@
+{
+  "vulns": [
+    {
+      "id": "TEST-BRIDGE-0001",
+      "summary": "test advisory for the bridge fixture",
+      "affected": [
+        {
+          "package": {
+            "ecosystem": "PyPI",
+            "name": "requests"
+          },
+          "ranges": [
+            {
+              "type": "ECOSYSTEM",
+              "events": [
+                {
+                  "introduced": "0"
+                },
+                {
+                  "fixed": "2.20.0"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "TEST-BRIDGE-0002",
+      "summary": "test advisory for the bridge fixture",
+      "affected": [
+        {
+          "package": {
+            "ecosystem": "PyPI",
+            "name": "flask"
+          },
+          "ranges": [
+            {
+              "type": "ECOSYSTEM",
+              "events": [
+                {
+                  "introduced": "0"
+                },
+                {
+                  "fixed": "2.2.5"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "TEST-BRIDGE-0003",
+      "summary": "test advisory for the bridge fixture",
+      "affected": [
+        {
+          "package": {
+            "ecosystem": "PyPI",
+            "name": "pyyaml"
+          },
+          "ranges": [
+            {
+              "type": "ECOSYSTEM",
+              "events": [
+                {
+                  "introduced": "0"
+                },
+                {
+                  "fixed": "5.4"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "TEST-BRIDGE-0004",
+      "summary": "test advisory for the bridge fixture",
+      "affected": [
+        {
+          "package": {
+            "ecosystem": "PyPI",
+            "name": "urllib3"
+          },
+          "ranges": [
+            {
+              "type": "ECOSYSTEM",
+              "events": [
+                {
+                  "introduced": "0"
+                },
+                {
+                  "fixed": "1.24.2"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "TEST-BRIDGE-0005",
+      "summary": "test advisory for the bridge fixture",
+      "affected": [
+        {
+          "package": {
+            "ecosystem": "PyPI",
+            "name": "pytest"
+          },
+          "ranges": [
+            {
+              "type": "ECOSYSTEM",
+              "events": [
+                {
+                  "introduced": "0"
+                },
+                {
+                  "fixed": "7.2.0"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "TEST-BRIDGE-0006",
+      "summary": "test advisory for the bridge fixture",
+      "affected": [
+        {
+          "package": {
+            "ecosystem": "OSS-Fuzz",
+            "name": "openssl"
+          },
+          "ranges": [
+            {
+              "type": "ECOSYSTEM",
+              "events": [
+                {
+                  "introduced": "0"
+                },
+                {
+                  "fixed": "3.0.2"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -195,7 +195,11 @@ def test_python_syntax_error_emits_no_module_or_symbols(tmp_path):
 def test_python_attribute_through_unknown_alias_emits_nothing(tmp_path):
     graph = build(tmp_path, {"calc.py": NUMPYISH})
     try:
-        assert edges(graph, "references") == []
+        # Nothing in the graph is guessed as the target. Since the ExploitGraph bridge
+        # (2026-12-11) the use lands on the third-party node only, inferred below 1.0.
+        assert edges(graph, "references") == [
+            ("symbol:demo:calc.py#calc", "dependency:pypi:numpy", "inferred", 0.6)
+        ]
     finally:
         graph.close()
 

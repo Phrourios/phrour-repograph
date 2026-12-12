@@ -31,6 +31,7 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+from .. import pydeps
 from ..model import Edge, Node, module_key, symbol_key
 from ..modulemap import canonical_dotted
 from . import Context, web
@@ -93,6 +94,20 @@ def _in_ranges(line: int | None, ranges: list[tuple[int, int]]) -> bool:
     return line is not None and any(start <= line <= end for start, end in ranges)
 
 
+def _local_parts(context: Context) -> set[str]:
+    """Every dotted part of every module in the graph, computed once per run.
+
+    A top-level import that equals any part is treated as local (code run from inside a
+    package dir imports `utils` for `app/utils.py`): a silent miss, never a false dependency.
+    """
+    cached = getattr(context, "_py_local_parts", None)
+    if cached is None or cached[0] != len(context.module_keys):
+        parts = {part for dotted in context.module_keys for part in dotted.split(".")}
+        cached = (len(context.module_keys), parts)
+        setattr(context, "_py_local_parts", cached)
+    return cached[1]
+
+
 def index(path: Path, context: Context, relative: str) -> tuple[list[Node], list[Edge]]:
     source = path.read_text(encoding="utf-8", errors="replace")
     try:
@@ -120,9 +135,32 @@ def index(path: Path, context: Context, relative: str) -> tuple[list[Node], list
 
     local_targets: dict[str, str] = {}
     test_file = _is_test_file(relative)
+    declared = getattr(context, "py_declared", {}) or {}
+    scripts = getattr(context, "py_scripts", {}) or {}
+    local_parts = _local_parts(context)
+    deps_seen: dict[str, dict] = {}  # dependency key -> mapping (see pydeps.resolve)
+
+    def dependency_for(dotted: str) -> str | None:
+        """Key of the third-party distribution an unresolved absolute import names, or None."""
+        top = dotted.split(".", 1)[0]
+        if not top or pydeps.is_stdlib(top):
+            return None
+        mapping = pydeps.resolve(top, declared)
+        if top in local_parts and not mapping["declared_in"]:
+            return None
+        key = pydeps.dependency_key(mapping["distribution"])
+        deps_seen.setdefault(key, mapping)
+        return key
+
+    def is_dependency(target: str | None) -> bool:
+        return bool(target) and target.startswith("dependency:")
 
     def add_symbol(node: ast.AST, qualname: str, kind: str) -> str:
         key = symbol_key(context.repo, relative, qualname)
+        attrs = {"qualname": qualname, "test_file": test_file}
+        script = scripts.get(f"{module_dotted}:{qualname}")
+        if script and kind == "function":
+            attrs["entrypoint"] = f"console-script:{script}"
         nodes.append(
             Node(
                 kind="test" if (test_file and kind == "function" and qualname.split(".")[-1].startswith("test_")) else kind,
@@ -131,7 +169,7 @@ def index(path: Path, context: Context, relative: str) -> tuple[list[Node], list
                 repo=context.repo,
                 path=relative,
                 line=getattr(node, "lineno", None),
-                attrs={"qualname": qualname, "test_file": test_file},
+                attrs=attrs,
             )
         )
         return key
@@ -287,10 +325,14 @@ def index(path: Path, context: Context, relative: str) -> tuple[list[Node], list
                     target = context.module_keys.get(alias.name)
                     alias_name = alias.asname or alias.name.split(".")[0]
                     if not target:
-                        continue
-                    edges.append(
-                        Edge(src=module, dst=target, kind="imports", path=relative, line=lineno)
-                    )
+                        target = dependency_for(alias.name)
+                        if not target:
+                            continue
+                        dependency_import(target, alias.name, lineno)
+                    else:
+                        edges.append(
+                            Edge(src=module, dst=target, kind="imports", path=relative, line=lineno)
+                        )
                     if alias_name in aliases or alias_name in counts:
                         aliases.pop(alias_name, None)
                         symbols.pop(alias_name, None)
@@ -318,11 +360,17 @@ def index(path: Path, context: Context, relative: str) -> tuple[list[Node], list
                     dotted = f"{base}.{alias.name}" if base else alias.name
                     as_module = context.module_keys.get(dotted)
                     target = as_module or context.module_keys.get(base)
+                    if not target and not statement.level and base:
+                        # Third-party: the bound name is a symbol of the distribution.
+                        target = dependency_for(base)
+                        if target:
+                            dependency_import(target, base, lineno)
+                    elif target:
+                        edges.append(
+                            Edge(src=module, dst=target, kind="imports", path=relative, line=lineno)
+                        )
                     if not target:
                         continue
-                    edges.append(
-                        Edge(src=module, dst=target, kind="imports", path=relative, line=lineno)
-                    )
                     alias_name = alias.asname or alias.name
                     if alias_name in aliases or alias_name in symbols or alias_name in counts:
                         aliases.pop(alias_name, None)
@@ -336,6 +384,28 @@ def index(path: Path, context: Context, relative: str) -> tuple[list[Node], list
                         # the symbol's key once every file is in. The edge is the binding record.
                         symbols[alias_name] = alias.name
                         add_binding(target, alias.name, lineno)
+
+    def dependency_import(target: str, name: str, lineno: int | None) -> None:
+        mapping = deps_seen[target]
+        edges.append(
+            Edge(
+                src=module,
+                dst=target,
+                kind="imports",
+                provenance=mapping["provenance"],
+                confidence=mapping["confidence"],
+                path=relative,
+                line=lineno,
+                attrs={
+                    "import": name,
+                    "distribution": mapping["distribution"],
+                    "mapping": mapping["basis"],
+                    "declared_in": mapping["declared_in"],
+                    "version": mapping["version"],
+                    "recipe": "PY-DEP-1",
+                },
+            )
+        )
 
     bind_imports(imports_by_def.get(tree_id, []), imported_aliases, imported_symbols, ambiguous)
 
@@ -458,7 +528,12 @@ def index(path: Path, context: Context, relative: str) -> tuple[list[Node], list
     for use, expr, line in call_uses:
         if isinstance(expr, ast.Name):
             target, symbol_name = resolve_name(expr.id, line)
-            if target is not None and symbol_name is None and not target.startswith("module:"):
+            if (
+                target is not None
+                and symbol_name is None
+                and not target.startswith("module:")
+                and not is_dependency(target)
+            ):
                 edges.append(
                     Edge(
                         src=module,
@@ -466,7 +541,7 @@ def index(path: Path, context: Context, relative: str) -> tuple[list[Node], list
                         kind="calls",
                         path=relative,
                         line=line,
-                        attrs={"use": use, "note": "same-module call"},
+                        attrs={"use": use, "note": "same-module call", "caller": bindings_at(line)[0]},
                     )
                 )
             elif target is not None and symbol_name is not None:
@@ -494,7 +569,7 @@ def index(path: Path, context: Context, relative: str) -> tuple[list[Node], list
     # A test imports the module it exercises; record that as the test edge. A test that
     # binds a named symbol also pins that symbol, even when the call sits in a fixture.
     if test_file:
-        for target in sorted(set(imported_aliases.values())):
+        for target in sorted(t for t in set(imported_aliases.values()) if not is_dependency(t)):
             test_keys = [n.key for n in nodes if n.kind == "test"]
             for test_key in test_keys:
                 edges.append(
@@ -511,7 +586,7 @@ def index(path: Path, context: Context, relative: str) -> tuple[list[Node], list
                 )
         for name, original in sorted(imported_symbols.items()):
             target = imported_aliases.get(name)
-            if not target:
+            if not target or is_dependency(target):
                 continue
             for test_key in [n.key for n in nodes if n.kind == "test"]:
                 record_use(
@@ -554,13 +629,22 @@ def index(path: Path, context: Context, relative: str) -> tuple[list[Node], list
             line = facts["cands"][0].get("line")
         else:
             line = None
+        provenance = "observed" if facts["bindings"] else "inferred"
+        confidence = facts["confidence"]
+        if dst in deps_seen:
+            # The binding is literal; which distribution it names is the mapping tier.
+            mapping = deps_seen[dst]
+            attrs["mapping"] = mapping["basis"]
+            if provenance == "observed":
+                provenance = mapping["provenance"]
+            confidence = min(confidence, mapping["confidence"])
         edges.append(
             Edge(
                 src=src,
                 dst=dst,
                 kind="references",
-                provenance="observed" if facts["bindings"] else "inferred",
-                confidence=facts["confidence"],
+                provenance=provenance,
+                confidence=confidence,
                 path=relative,
                 line=line,
                 attrs=attrs,
@@ -577,5 +661,23 @@ def index(path: Path, context: Context, relative: str) -> tuple[list[Node], list
     web_facts = web.scan_module(tree, context.repo, relative, web.app_objects(tree), symbol_of)
     nodes.extend(web_facts.nodes)
     edges.extend(web_facts.edges)
+
+    # Shared third-party nodes: no repository and no owning path, so every importer in every
+    # repository writes the same row and the per-file cleanup never deletes another's node.
+    for key, mapping in sorted(deps_seen.items()):
+        nodes.append(
+            Node(
+                kind="dependency",
+                key=key,
+                name=mapping["distribution"],
+                repo="",
+                path=None,
+                attrs={
+                    "ecosystem": pydeps.ECOSYSTEM,
+                    "purl": f"pkg:pypi/{mapping['distribution']}",
+                    "source": "python-import",
+                },
+            )
+        )
 
     return nodes, edges

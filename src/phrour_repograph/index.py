@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import pydeps
 from .graph import Graph
 from .indexers import docs, infra, python_indexer, rules
 from .model import Edge, Node, printable, repo_key
@@ -53,6 +54,9 @@ class Context:
     # Dotted names two or more files claim (parallel src roots). Nothing resolves through
     # them at symbol level: the graph cannot say which file `import x` really loads.
     collisions: set[str] = field(default_factory=set)
+    # Python manifests (pydeps.scan_manifests): declared distributions and console scripts.
+    py_declared: dict[str, dict] = field(default_factory=dict)
+    py_scripts: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -566,6 +570,11 @@ def index_repository(
             context.module_keys[dotted] = f"module:{repo}:{dotted}"
 
     summary.files = len(candidates)
+    # Manifests decide the import-name to distribution mapping. When they change, every
+    # Python file re-indexes, so no `imports` edge keeps a stale mapping tier.
+    context.py_declared, context.py_scripts, manifest_digest = pydeps.scan_manifests(root, candidates)
+    manifest_meta = f"pydeps:{repo}"
+    manifests_changed = graph.meta_value(manifest_meta) != manifest_digest
     repo_node = Node(kind="repository", key=repo_key(repo), name=repo, repo=repo, attrs={"root": str(root)})
     graph.upsert_node(repo_node)
 
@@ -597,7 +606,8 @@ def index_repository(
         digest = sha256_file(path)
         record = previous.get(relative)
         # A file that failed to parse is retried on the next run, so its warning repeats.
-        if record and record["sha256"] == digest and record["indexer"] != "failed" and not force:
+        stale_mapping = manifests_changed and path.suffix == ".py"
+        if record and record["sha256"] == digest and record["indexer"] != "failed" and not force and not stale_mapping:
             summary.unchanged += 1
             continue
 
@@ -661,7 +671,25 @@ def index_repository(
     _resolve_import_bindings(graph, repo, {f"module:{repo}:{d}" for d in context.collisions})
     _link_web_endpoints(graph, repo)
     graph.prune()
+    _drop_orphan_dependencies(graph)
+    with graph.conn:
+        graph.conn.execute(
+            "INSERT OR REPLACE INTO meta(key, value) VALUES(?, ?)", (manifest_meta, manifest_digest)
+        )
     return summary
+
+
+def _drop_orphan_dependencies(graph: Graph) -> None:
+    """Drop shared `dependency:pypi:*` nodes that nothing points at any more.
+
+    The nodes have no repository and no owning file (two repositories share one), so the
+    per-file cleanup never removes them. A node with no incoming edge is stale.
+    """
+    with graph.conn:
+        graph.conn.execute(
+            "DELETE FROM nodes WHERE kind = 'dependency' AND key LIKE 'dependency:pypi:%' "
+            "AND NOT EXISTS (SELECT 1 FROM edges e WHERE e.dst = nodes.key)"
+        )
 
 
 def index_workspace(

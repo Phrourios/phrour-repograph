@@ -33,7 +33,13 @@ SQLite: meta, nodes, edges, files
                tests-for, uncovered, lens, export, mcp)
     +--> MCP  (stdio JSON-RPC, five read-only tools)
     +--> SEF  (impact --record writes one evidence record)
+    +--> bridge (reach --json for ExploitGraph, import-findings back; docs/exploitgraph-bridge.md)
 ```
+
+2026-12-11: pass 1 also reads the Python manifests (`pydeps.scan_manifests`). Their digest is
+kept in `meta` as `pydeps:<repo>`; when it changes, every Python file of the repository
+re-indexes so no `imports` edge keeps a stale mapping tier. After `prune`, shared
+`dependency:pypi:*` nodes with no incoming edge are dropped.
 
 ### Why the module map comes first
 

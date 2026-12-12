@@ -341,3 +341,96 @@ def test_host_status_keeps_shared_addresses_apart_and_sorts_numerically():
         ("10.0.0.3", "x"), ("10.0.0.20", "tindall"), ("10.0.0.200", "llama-swap"), ("10.0.0.200", "workstation"),
     ]
     assert [h["status"] for h in hosts] == ["up", "no-answer", "up", "up"]
+
+
+# ---------- 0.3.0 M4: atlas, pulse, reach and latency history ----------
+
+from phrour_repograph.ui.server import App  # noqa: E402
+
+FOLDED = {"function", "class", "test", "file", "doc"}
+
+
+def test_atlas_folds_symbols_into_their_module(store: Path):
+    app = App(store)
+    data = app.api_atlas({})
+    kinds = {node["kind"] for node in data["nodes"]}
+    assert not kinds & FOLDED
+    assert {"repository", "module"} <= kinds
+    by_name = {node["name"]: node for node in data["nodes"]}
+    assert by_name["auth"]["functions"] == 2  # check_token and render_banner fold into auth
+    keys = {node["key"] for node in data["nodes"]}
+    for edge in data["edges"]:
+        assert edge["src"] in keys and edge["dst"] in keys
+        assert edge["src"] != edge["dst"]
+        assert edge["weight"] >= 1
+        assert edge["provenance"] in ("observed", "inferred")
+    assert any(e["kind"] == "member" and by_name["auth"]["key"] == e["dst"] for e in data["edges"])
+    assert any(e["src"] == by_name["app"]["key"] and e["dst"] == by_name["auth"]["key"] for e in data["edges"])
+    assert data["folded"] > 0
+    fresh = App(store).api_atlas({})
+    assert json.dumps(data, sort_keys=True) == json.dumps(fresh, sort_keys=True)
+
+
+def test_atlas_scope_keeps_one_repository(store: Path):
+    app = App(store)
+    scoped = app.api_atlas({"repo": ["demo"]})
+    assert {n["repo"] for n in scoped["nodes"]} <= {"demo", ""}
+    other = app.api_atlas({"repo": ["no-such-repo"]})
+    assert other["nodes"] == [] and other["edges"] == []
+
+
+def test_pulse_tokens_follow_the_files(store: Path, tmp_path: Path):
+    app = App(store)
+    first = app.api_pulse({})
+    assert first["graph"] and first["run"] is None and first["vectors"] is None
+    assert app.api_pulse({}) == first
+    repo = tmp_path / "repo"
+    (repo / "extra.py").write_text("def added():\n    return 1\n")
+    assert main(["--db", str(store), "index", str(repo), "--repo", "demo"]) == 0
+    assert app.api_pulse({})["graph"] != first["graph"]
+
+
+def test_map_carries_latency_history_oldest_first(store: Path):
+    obs = store.parent / "observations.db"
+    latencies = iter([1.0, 2.0, 3.0])
+
+    def prober(ip, port, timeout):
+        return "open", next(latencies), None
+
+    config = _cfg(target=[{"address": "127.0.0.1", "ports": [9]}])
+    for _ in range(3):
+        db = observe.ObservationStore(obs)
+        observe.run(config, db, prober=prober)
+        db.close()
+    app = App(store)
+    data = app.api_map({})
+    port = data["live"]["hosts"][0]["ports"][0]
+    assert port["history"] == [["open", 1.0], ["open", 2.0], ["open", 3.0]]
+    assert data["live"]["runs"] == 3
+    assert app.api_map({"history": ["0"]})["live"]["hosts"][0]["ports"][0]["history"] == []
+    assert app.api_pulse({})["run"]["id"] == 3
+
+
+def test_reach_endpoint_wraps_the_bridge(store: Path):
+    app = App(store)
+    doc = app.api_reach({"repo": ["demo"]})
+    assert doc["repo"] == "demo"
+    assert any(p["name"] == "flask" for p in doc["packages"])
+    with pytest.raises(UsageError):
+        app.api_reach({"repo": ["no-such-repo"]})
+
+
+def test_ui_serves_the_graph_engine_and_new_endpoints_read_only(ui):
+    base, store = ui
+    before = (_sha(store), store.stat().st_mtime_ns)
+    status, headers, body = _get(base + "/graph.js")
+    assert status == 200 and headers["Content-Type"].startswith("text/javascript") and b"GraphView" in body
+    status, headers, _ = _get(base + "/icon.svg")
+    assert status == 200 and headers["Content-Type"] == "image/svg+xml"
+    for url in ("/api/atlas", "/api/atlas?repo=demo", "/api/pulse", "/api/reach?repo=demo", "/api/map?history=5"):
+        first, second = _get(base + url), _get(base + url)
+        assert first[0] == 200, (url, first[2])
+        assert first[2] == second[2], url
+    assert _get(base + "/api/reach")[0] == 400
+    assert _get(base + "/api/map?history=999")[0] == 400
+    assert (_sha(store), store.stat().st_mtime_ns) == before

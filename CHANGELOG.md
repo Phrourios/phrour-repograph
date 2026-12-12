@@ -5,6 +5,23 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added (0.3.0 M1b, the visual graph)
+- `serve-ui` redesign. A canvas graph engine (`ui/graph.js`, Barnes-Hut layout, pan, zoom,
+  pinch, drag to pin, focus, flowing highlight, spawn and fade on live change) draws five views:
+  Atlas, Overview, Attack paths, Impact and Network. Desktop gets a side rail and an inspector
+  panel; a phone gets a bottom bar and a bottom sheet.
+- `/api/atlas`: the whole store folded to repositories, modules and security kinds, one
+  weighted edge per kind; cached by the store's stat token. 12,926 nodes fold to 568 in 0.08 s
+  on the omarchy test store.
+- `/api/pulse`: stat-only change tokens for `graph.db` and `vectors.db`, and the last observe
+  run. The page polls it every 5 s and redraws only what changed.
+- `/api/reach`: the bridge reach document for one repository, drawn as endpoint-to-package
+  chains in the Attack paths view, with imported advisories marked on their package.
+- `/api/map` returns per-port latency history (`history`, default 24 runs, 0 to 200).
+
+### Fixed
+- `/api/map` checked `history` only when `observations.db` existed.
+
 ### Added (0.3.0 M1-M3, the live layers)
 - `serve-ui`: a standard-library web view over one store. Binds loopback only and refuses any
   other address, checks the Host header (`--allow-host` for the `tailscale serve` name), answers
@@ -18,6 +35,25 @@ All notable changes to this project are documented here. The format follows
   stdlib and deterministic; `fastembed` comes with the optional `[vectors]` extra. No
   deterministic command reads the index.
 - The trust config accepts an `[observe]` section.
+
+### Added (ExploitGraph bridge, 2026-12-11)
+- The Python indexer emits `dependency:pypi:<name>` nodes for third-party top-level imports,
+  with a `module --imports--> dependency` edge and a function-level `references` edge for each
+  use. The import-name to distribution mapping is `observed` only when a manifest in the
+  repository declares the distribution (`pyproject.toml`, `requirements*.txt`, `poetry.lock`,
+  `uv.lock`, `pdm.lock`, `Pipfile.lock`); otherwise it is `inferred` at 0.9, 0.7 or 0.6.
+- `[project.scripts]` targets get `attrs.entrypoint`. A manifest change re-indexes the
+  repository's Python files.
+- `reach --json` writes the reach document (contract 1.0, `docs/exploitgraph-bridge.md`): per
+  package the importers, the uses, and the shortest chains from an endpoint or entrypoint,
+  with provenance and confidence per edge, plus the store and file-set hashes.
+- `import-findings FILE` reads ExploitGraph output into `vulnerability` nodes and `affects`
+  edges; every node and edge names the source file and its sha256.
+- Same-module `calls` edges record `attrs.caller`, the enclosing function.
+
+### Changed
+- `test_python_attribute_through_unknown_alias_emits_nothing`: a use through a third-party
+  alias now lands on the dependency node (inferred, 0.6), still never on a guessed module.
 
 ## [0.2.0] - 2026-12-11
 ### Fixed (Strix review of PR #29, round 1)

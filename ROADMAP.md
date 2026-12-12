@@ -70,6 +70,19 @@ Order of work: M1 and M4 in parallel, then M2, M3, M5, M6.
   `tailscale serve`, never on a LAN address. No product name before a dated trademark check.
   *Check:* the server refuses a non-loopback bind, the database hash and mtime do not change
   across every endpoint, and the same query returns byte-identical JSON twice.
+- **M1b. Visual graph (added 2026-12-12, operator: "the edges, and everything into a visual
+  node graph eventually, live").** One canvas engine (`ui/graph.js`, no dependency, CSP-clean)
+  draws every view. The atlas (`/api/atlas`) folds the store into repositories, modules and the
+  security kinds, with one weighted edge per kind between two folded nodes; double-click expands
+  a node into its real neighbours. Attack paths draws the M4 reach chains in lanes, impact draws
+  hop rings, the network view draws the M2 runs with latency history. The page polls
+  `/api/pulse` (stat-only tokens) every 5 s and merges changes into the drawn graph.
+  *Check:* no folded kind (function, class, test, file, doc) reaches the atlas; every atlas edge
+  ends on atlas nodes; atlas JSON is byte-identical twice; the store hash and mtime do not change
+  across the new endpoints. Status: in review on `feat/ui-graph`.
+  *Next:* the atlas redraws on a 5-minute index timer until M5 lands; then the pulse follows
+  file saves. Folded edges are counts, so a weight of 1 and a weight of 2,000 differ only in
+  stroke width; a per-edge drill-down list is the next step.
 - **M2. Observed state (`observe`).** Opt-in liveness checks: TCP connect to the hosts and ports
   already in the graph, plus an operator allowlist of CIDRs in the operator config (never read
   from an indexed repository). A built-in deny list (cloud metadata, multicast, reserved) and the
