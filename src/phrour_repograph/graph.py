@@ -45,6 +45,10 @@ class StoreVersionError(RuntimeError):
     """The store was written by another tool version. Refused, never auto-migrated."""
 
 
+class UncheckpointedStore(RuntimeError):
+    """A read-only folder holds a store whose sidecar (WAL or journal) cannot be applied."""
+
+
 class UntrustedDatabaseError(ValueError):
     """A database opened for reading holds objects outside the schema allowlist."""
 
@@ -283,8 +287,23 @@ class Graph:
         graph = cls.__new__(cls)
         graph.path = target
         # WAL needs a -shm file next to the store. On a read-only folder SQLite cannot create it,
-        # so open immutable: correct for a store nobody can write, and it never touches the file.
-        query = "?mode=ro" if os.access(target.parent, os.W_OK) else "?mode=ro&immutable=1"
+        # so open immutable. That is only safe when no sidecar holds data: immutable ignores the
+        # WAL, which would silently show stale rows or "no such table".
+        query = "?mode=ro"
+        if not os.access(target.parent, os.W_OK):
+            for suffix in ("-wal", "-journal"):
+                side = target.with_name(target.name + suffix)
+                try:
+                    pending = side.stat().st_size
+                except OSError:
+                    pending = 0
+                if pending:
+                    raise UncheckpointedStore(
+                        f"{target} has a {suffix} file with {pending} bytes that a read-only "
+                        f"folder cannot apply; copy {target.name} and {side.name} into a "
+                        f"writable folder and open the copy"
+                    )
+            query = "?mode=ro&immutable=1"
         graph.conn = sqlite3.connect(target.resolve().as_uri() + query, uri=True)
         graph.conn.row_factory = sqlite3.Row
         graph.conn.execute("PRAGMA query_only = ON")

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 import sys
 from pathlib import Path
 
@@ -164,3 +165,29 @@ def test_replace_file_keeps_edges_of_another_repository_with_the_same_path(tmp_p
     assert graph.neighbors("symbol:two:tests/test_same.py#t", "out", kinds=["tests"])
     assert graph.file_record("one", path)["sha256"] == "0" * 64
     graph.close()
+
+
+def test_open_readonly_refuses_an_uncheckpointed_wal_in_a_read_only_folder(tmp_path: Path) -> None:
+    """immutable=1 ignores a -wal; a read-only folder cannot apply it, so the open must fail."""
+    import os
+
+    from phrour_repograph.graph import UncheckpointedStore
+
+    if os.geteuid() == 0:
+        pytest.skip("root ignores the folder mode")
+    db = tmp_path / "db" / "graph.db"
+    db.parent.mkdir()
+    writer = Graph(db)
+    writer.upsert_node(Node(kind="function", key="symbol:r:a.py#a", name="a", repo="r", path="a.py"))
+    writer.conn.commit()
+    ro = tmp_path / "ro"
+    ro.mkdir()
+    shutil.copyfile(db, ro / "graph.db")
+    shutil.copyfile(Path(str(db) + "-wal"), ro / "graph.db-wal")
+    writer.close()
+    os.chmod(ro, 0o500)
+    try:
+        with pytest.raises(UncheckpointedStore):
+            Graph.open_readonly(ro / "graph.db")
+    finally:
+        os.chmod(ro, 0o700)
