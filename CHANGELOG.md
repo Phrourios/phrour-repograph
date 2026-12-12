@@ -5,10 +5,19 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [0.3.3] - 2026-12-12
+
+### Added
 - Attack paths advisory facts: `/api/advisories` keeps `affects` and adds `facts` per affected
   dependency (classification, code evidence level, installed version, services, source file,
   engine version and record id). The advisory box shows the ExploitGraph answer as badges and
   names the source. Tests: `tests/test_ui_hub.py`.
+
+### Fixed
+- Every command now defaults to the per-user store. Only `up` resolved it before, so plain
+  `doctor` looked in `.phrour-repograph/graph.db` under the current folder and missed the store
+  the UI served.
 
 ## [0.3.2] - 2026-12-12
 
