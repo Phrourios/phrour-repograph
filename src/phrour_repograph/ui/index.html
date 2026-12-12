@@ -17,6 +17,7 @@
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
+<a class="skip" href="#main">Skip to main content</a>
 <header class="top">
   <a class="brand" href="#brief" aria-label="PhrourRepograph home">
     <img src="/icon.svg" alt="" width="26" height="26">
@@ -54,11 +55,12 @@
   <button data-view="overview"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span>Overview</span></button>
 </nav>
 
-<main>
+<main id="main" tabindex="-1">
   <!-- Atlas: the whole store as one live node graph -->
   <!-- Brief: one picture of exposure and what to do next -->
   <section class="view scroll" id="brief" data-title="Brief">
     <div class="page brief">
+      <h1 class="sr">Brief</h1>
       <div class="mode-pick" id="mode-pick" hidden>
         <div><b>How do you want to use Repograph?</b><span class="muted small">You can switch at any time from the menu or with Ctrl+K.</span></div>
         <div class="row">
@@ -107,6 +109,7 @@
   </section>
 
   <section class="view" id="atlas" data-title="Atlas">
+    <h1 class="sr">Atlas</h1>
     <canvas id="atlas-canvas" aria-label="Graph of repositories, modules and security nodes"></canvas>
     <div class="hud tl">
       <div class="chips x-only" id="edge-chips" aria-label="Edge kinds"></div>
@@ -156,12 +159,12 @@
       <div class="timeline" id="ch-timeline" aria-label="Events per 6 hours, last 7 days"></div>
       <div class="split ch-split">
         <div><ol class="events" id="ch-list"></ol></div>
-        <aside>
+        <div class="ch-side" role="group" aria-label="Watching and snapshots">
           <h2>Watching</h2>
           <div id="ch-watchlist" class="watchlist"></div>
           <h2>Snapshots</h2>
           <ol id="ch-snaps" class="snaps"></ol>
-        </aside>
+        </div>
       </div>
     </div>
   </section>
@@ -205,12 +208,12 @@
         <div class="filters" id="paths-filter"></div>
       </div>
       <div id="advisories"></div>
-      <ul class="pkg-list" id="pkg-list"></ul>
+      <div class="pkg-list" id="pkg-list"></div>
     </div>
     <div class="stage">
       <canvas id="paths-canvas" aria-label="Call chains from endpoints to the selected package"></canvas>
       <div class="hud tl"><div class="crumb" id="paths-crumb">Pick a package.</div></div>
-      <div class="hud bl chain-list scroll" id="chain-list"></div>
+      <div class="hud bl chain-list scroll" id="chain-list" role="region" tabindex="0" aria-label="Call chains"></div>
     </div>
   </section>
 
@@ -282,8 +285,9 @@
 <div class="palette" id="palette" hidden>
   <div class="pal-card" role="dialog" aria-modal="true" aria-label="Command palette">
     <input id="pal-q" type="text" placeholder="Go to a view, run an action, or find a node" autocomplete="off" spellcheck="false"
-      role="combobox" aria-expanded="true" aria-controls="pal-list" aria-autocomplete="list">
-    <ul id="pal-list" role="listbox"></ul>
+      role="combobox" aria-expanded="true" aria-controls="pal-list" aria-autocomplete="list"
+      aria-label="Search views, actions and nodes">
+    <ul id="pal-list" role="listbox" aria-label="Matching actions and nodes"></ul>
   </div>
 </div>
 <div class="menu" id="menu" hidden>

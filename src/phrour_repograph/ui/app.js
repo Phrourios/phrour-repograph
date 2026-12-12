@@ -81,6 +81,8 @@ function fill(node, ...kids) {
     .map((k) => (k instanceof Node ? k : document.createTextNode(String(k)))));
   return node;
 }
+// Enter or Space on a role="button" row runs the same action as a click.
+function keyActivate(ev) { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); ev.currentTarget.click(); } }
 const fmt = (n) => (n == null ? "–" : Number(n).toLocaleString("en-US"));
 const shortRepo = (r) => (r || "").split("/").slice(-1)[0] || r || "(none)";
 const clock = () => new Date().toLocaleTimeString("en-GB", { hour12: false });
@@ -183,6 +185,8 @@ document.querySelectorAll(".rail button").forEach((b) => b.addEventListener("cli
 window.addEventListener("hashchange", () => openHash());
 function openHash() {
   const { view, key } = parseHash();
+  // The skip link targets #main: keep the current view and move focus there.
+  if (view === "main") { const m = $("main"); m && m.focus(); return; }
   show(view || "atlas");
   if (key) state.view === "atlas" ? revealInAtlas(key) : openInspector(key, state.view);
 }
@@ -438,8 +442,8 @@ function renderInspector(d, from) {
   if (n.path && n.repo) actions.push(el("button", { onclick: () => runImpactFor(n.repo, n.path) }, "Blast radius"));
   if (n.kind === "dependency") actions.push(el("button", { class: "hot", onclick: () => openPaths(null, n.key) }, "Attack paths"));
   const wkey = n.kind === "repository" ? "repo:" + n.repo : n.key;
-  const star = el("button", { class: "star" + (watch.has(wkey) ? " on" : ""), title: "Watch: follow its changes in the Changes view" }, watch.has(wkey) ? "★ Watching" : "☆ Watch");
-  star.addEventListener("click", () => { const on = watch.toggle({ key: wkey, name: n.name || n.key, kind: n.kind }); star.classList.toggle("on", on); star.textContent = on ? "★ Watching" : "☆ Watch"; });
+  const star = el("button", { class: "star" + (watch.has(wkey) ? " on" : ""), "aria-pressed": String(watch.has(wkey)), title: "Watch: follow its changes in the Changes view" }, watch.has(wkey) ? "★ Watching" : "☆ Watch");
+  star.addEventListener("click", () => { const on = watch.toggle({ key: wkey, name: n.name || n.key, kind: n.kind }); star.classList.toggle("on", on); star.setAttribute("aria-pressed", String(on)); star.textContent = on ? "★ Watching" : "☆ Watch"; });
   actions.push(star);
   const copy = el("button", { onclick: async () => { try { await navigator.clipboard.writeText(n.key); copy.textContent = "copied"; } catch { copy.textContent = "no clipboard"; } } }, "copy");
   const mini = atlasNode && (atlasNode.functions || atlasNode.classes || atlasNode.tests)
@@ -535,7 +539,7 @@ async function loadOverview() {
     const hosts = map && map.live ? map.live.hosts : [];
     const up = hosts.filter((h) => h.status === "up").length;
     const delta = (now, was) => (now !== was ? el("span", { class: "d" }, (now > was ? "+" : "") + fmt(now - was)) : null);
-    const tile = (n, l, accent, extra, go) => el("div", { class: "tile" + (go ? " link" : ""), onclick: go || null },
+    const tile = (n, l, accent, extra, go) => el("div", { class: "tile" + (go ? " link" : ""), role: go ? "button" : null, tabindex: go ? "0" : null, onkeydown: go ? keyActivate : null, onclick: go || null },
       el("div", { class: "n" }, typeof n === "number" ? fmt(n) : n), el("div", { class: "l" }, l), extra);
     const tiles = [
       tile(s.files, "files indexed", "#4fd6cf", delta(s.files, base.files)),
@@ -557,7 +561,7 @@ async function loadOverview() {
     fill($("repo-list"), ...repos.map(([r, v]) => {
       const bar = el("div", { class: "bar" }); bar.style.width = (100 * v.nodes / max) + "%";
       const parts = r.split("/");
-      return el("div", { class: "repo", title: r, onclick: () => { $("scope").value = r; $("scope").dispatchEvent(new Event("change")); } },
+      return el("div", { class: "repo", title: r, role: "button", tabindex: "0", onkeydown: keyActivate, onclick: () => { $("scope").value = r; $("scope").dispatchEvent(new Event("change")); } },
         bar, el("span", { class: "nm" }, parts.length > 1 ? el("small", {}, parts.slice(0, -1).join("/") + "/") : null, parts.slice(-1)[0]),
         el("span", { class: "v" }, fmt(v.files) + " f"), el("span", { class: "v" }, fmt(v.nodes) + " n"));
     }));
@@ -623,14 +627,14 @@ loaders.paths = loadPaths;
 $("paths-repo").addEventListener("change", (ev) => loadReach(ev.target.value));
 async function loadReach(repo, focusKey) {
   pathsState.repo = repo;
-  fill($("pkg-list"), el("li", { class: "empty" }, el("span", { class: "spinner" }), " Walking chains…"));
+  fill($("pkg-list"), el("div", { class: "empty" }, el("span", { class: "spinner" }), " Walking chains…"));
   try {
     const [reach, adv] = await Promise.all([api("reach", { repo }), api("advisories")]);
     pathsState.reach = reach; pathsState.advisories = adv.advisories;
     renderPaths(focusKey);
   } catch (e) {
     pathsState.reach = null;
-    fill($("pkg-list"), el("li", { class: "empty" }, e.message));
+    fill($("pkg-list"), el("div", { class: "empty" }, e.message));
     views.paths.clear();
   }
 }
@@ -656,13 +660,13 @@ function renderPaths(focusKey) {
   const visible = pkgs.filter((p) => !pathsState.filter.has(p.evidence));
   fill($("pkg-list"), ...visible.map((p) => {
     const v = vulnFor(p.key);
-    const li = el("li", { class: "pkg" + (v.length ? " vuln" : "") + (pathsState.pkg === p.key ? " on" : ""), "data-key": p.key, onclick: () => drawPackage(p.key) },
+    const li = el("div", { class: "pkg" + (v.length ? " vuln" : "") + (pathsState.pkg === p.key ? " on" : ""), role: "button", tabindex: "0", onkeydown: keyActivate, "data-key": p.key, onclick: () => drawPackage(p.key) },
       el("span", { class: "nm" }, p.name),
       el("span", { class: "pkg-ev" }, v.length ? el("span", { class: "badge vuln" }, `${v.length} advisory`) : null, " ", el("span", { class: "badge " + p.evidence }, p.evidence)),
       el("span", { class: "sub" }, `${fmt(p.chains_total)} chain(s) · ${fmt(p.importers.length)} importer(s) · ${fmt((p.uses || []).length)} use(s) · mapping ${p.mapping.provenance}${p.mapping.provenance === "inferred" ? " " + p.mapping.confidence : ""}`));
     return li;
   }));
-  if (!visible.length) fill($("pkg-list"), el("li", { class: "empty" }, r.packages.length ? "Every package is filtered out." : "No third-party Python imports in this repository."));
+  if (!visible.length) fill($("pkg-list"), el("div", { class: "empty" }, r.packages.length ? "Every package is filtered out." : "No third-party Python imports in this repository."));
   const target = focusKey || pathsState.pkg || (visible.find((p) => p.chains_total) || visible[0] || {}).key;
   if (target) drawPackage(target);
 }
@@ -709,7 +713,7 @@ function drawPackage(key) {
     el("span", { class: "badge " + p.evidence }, p.evidence), chains.length ? `  ·  ${chains.length} of ${p.chains_total} chain(s)` : "  ·  importers only");
   fill($("chain-list"), ...chains.slice(0, 30).map((c, i) => {
     const hops = [c.start.name, ...c.edges.map((e) => nameFromKey(e.dst))];
-    return el("div", { class: "chain", onclick: (ev) => {
+    return el("div", { class: "chain", role: "button", tabindex: "0", onkeydown: keyActivate, onclick: (ev) => {
       document.querySelectorAll(".chain").forEach((x) => x.classList.toggle("on", x === ev.currentTarget));
       views.paths.highlight([c.start.key, ...c.edges.map((e) => e.dst)], c.edges.map((e) => ({ src: e.src, dst: e.dst, kind: e.kind })), true);
     } },
@@ -811,7 +815,7 @@ async function runImpact() {
     views.impact.clear();
     views.impact.setData({ nodes: [...nodes.values()], edges: [...edges.values()] }, { quiet: true });
     setTimeout(() => views.impact.fit(null, false), 20); setTimeout(() => views.impact.fit(), 1200);
-    const row = (n) => el("div", { class: "item", onclick: () => { views.impact.select(n.key, { fly: true }); openInspector(n.key, "impact"); } },
+    const row = (n) => el("div", { class: "item", role: "button", tabindex: "0", onkeydown: keyActivate, onclick: () => { views.impact.select(n.key, { fly: true }); openInspector(n.key, "impact"); } },
       el("span", { class: "kd", fg: kindOf(n.kind).color }, n.kind), el("span", { class: "nm", title: n.key }, n.name || n.key), el("span", { class: "dp" }, n.depth ?? ""));
     const tile = (n, l, c) => { const t = el("div", { class: "tile" }, el("div", { class: "n" }, fmt(n)), el("div", { class: "l" }, l)); t.style.setProperty("--accent", c); return t; };
     const hi = d.highlighted || d.affected.filter((n) => n.security);
@@ -885,7 +889,7 @@ async function loadNetwork(live) {
     fill($("host-list"), ...sorted.map((h) => {
       const hist = h.ports.flatMap((p) => p.history || []);
       const okRuns = hist.filter(([s]) => s === "open" || s === "closed").length;
-      return el("div", { class: "host", "data-key": "host:" + h.target + ":" + h.name, onclick: () => { const k = "host:" + h.target + ":" + h.name; views.network.select(k, { fly: true }); openHost(views.network.nodes.get(k).d); } },
+      return el("div", { class: "host", role: "button", tabindex: "0", onkeydown: keyActivate, "data-key": "host:" + h.target + ":" + h.name, onclick: () => { const k = "host:" + h.target + ":" + h.name; views.network.select(k, { fly: true }); openHost(views.network.nodes.get(k).d); } },
         el("div", { class: "h" }, el("span", { class: "dot " + h.status, title: h.status }), h.name || h.target, el("span", { class: "ad" }, h.address || "")),
         el("div", { class: "ports" }, ...h.ports.map((p) => el("span", { class: "port " + p.state, title: `${p.state}${p.detail ? " · " + p.detail : ""}` },
           `${p.port}${p.latency_ms != null ? " " + p.latency_ms.toFixed(1) + "ms" : ""}`, spark(p.history || [])))),
@@ -1000,8 +1004,8 @@ async function loadChanges() {
 }
 loaders.changes = loadChanges;
 function renderChanges(d, week) {
-  for (const b of document.querySelectorAll("#ch-range button")) b.classList.toggle("on", b.dataset.range === changes.range);
-  for (const b of document.querySelectorAll("#ch-min button")) b.classList.toggle("on", b.dataset.min === changes.min);
+  for (const b of document.querySelectorAll("#ch-range button")) { const on = b.dataset.range === changes.range; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); }
+  for (const b of document.querySelectorAll("#ch-min button")) { const on = b.dataset.min === changes.min; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); }
   pressed("ch-watch", changes.watchOnly);
   const unseen = d.events.filter(eventIsNew).length;
   $("ch-title").textContent = changes.range !== "new" ? "Changes"
@@ -1055,8 +1059,8 @@ function eventCard(e) {
   else if (e.subject && !gone) acts.push(el("button", { onclick: () => revealInAtlas(e.subject) }, "Show"));
   if (target) {
     const on = watch.has(target);
-    const st = el("button", { class: "st" + (on ? " on" : ""), title: on ? "Stop watching" : "Watch: star it and filter the feed to it", "aria-label": "Watch" }, "★");
-    st.addEventListener("click", () => { const now = watch.toggle({ key: target, name: e.subject ? nameFromKey(e.subject) : shortRepo(e.repo), kind: e.subject ? kindFromKey(e.subject) : "repository" }); st.classList.toggle("on", now); });
+    const st = el("button", { class: "st" + (on ? " on" : ""), title: on ? "Stop watching" : "Watch: star it and filter the feed to it", "aria-label": "Watch", "aria-pressed": String(on) }, "★");
+    st.addEventListener("click", () => { const now = watch.toggle({ key: target, name: e.subject ? nameFromKey(e.subject) : shortRepo(e.repo), kind: e.subject ? kindFromKey(e.subject) : "repository" }); st.classList.toggle("on", now); st.setAttribute("aria-pressed", String(now)); st.title = now ? "Stop watching" : "Watch: star it and filter the feed to it"; });
     acts.push(st);
   }
   const sub = [el("span", { class: "sv" }, e.severity), el("span", {}, ago(e.at))];
@@ -1075,9 +1079,13 @@ async function toggleDetail(card, e, force) {
   try {
     const d = await api("snapshot", { id: e.snapshot, repo: e.repo, limit: 300 });
     const nodes = d.changes.filter((c) => c.what === "node");
-    const rows = (nodes.length ? nodes : d.changes).map((c) => el("div", { title: c.key, onclick: () => c.op !== "-" && c.what === "node" && revealInAtlas(c.key) },
-      el("span", { class: "op " + { "+": "op-add", "-": "op-del", "~": "op-mod" }[c.op] }, c.op === "~" ? "~" : c.op),
-      el("span", {}, c.kind), el("span", {}, c.name), c.path ? el("span", { class: "muted" }, c.path) : null));
+    const rows = (nodes.length ? nodes : d.changes).map((c) => {
+      const actionable = c.op !== "-" && c.what === "node";
+      return el("div", { title: c.key, role: actionable ? "button" : null, tabindex: actionable ? "0" : null,
+        onkeydown: actionable ? keyActivate : null, onclick: () => c.op !== "-" && c.what === "node" && revealInAtlas(c.key) },
+        el("span", { class: "op " + { "+": "op-add", "-": "op-del", "~": "op-mod" }[c.op] }, c.op === "~" ? "~" : c.op),
+        el("span", {}, c.kind), el("span", {}, c.name), c.path ? el("span", { class: "muted" }, c.path) : null);
+    });
     const edges = d.changes.filter((c) => c.what === "edge").length;
     fill(box, ...rows, el("span", { class: "muted" }, `${fmt(d.total)} raw change(s)${edges ? `, ${fmt(edges)} link(s)` : ""}${d.total > d.changes.length ? `; first ${d.changes.length} shown` : ""}`));
   } catch (err) { fill(box, el("span", { class: "muted" }, err.message)); }
@@ -1230,9 +1238,10 @@ function toggleHelp(on) {
   const open = on === undefined ? $("help").hidden : on;
   $("help").hidden = !open;
   if (open) { sheets.last = document.activeElement; $("help-close").focus(); }
+  else sheets.restore();
 }
 $("help-btn").addEventListener("click", () => toggleHelp(true));
-$("help").addEventListener("click", (ev) => { if (ev.target === $("help")) toggleHelp(false); });
+$("help").addEventListener("click", (ev) => { if (ev.target === $("help")) { toggleHelp(false); sheets.restore(); } });
 // j/k walk the Changes list; Enter takes the event's first action; s toggles its watch star.
 function moveEvent(step) {
   const list = [...document.querySelectorAll("#ch-list .ev")];
@@ -1267,7 +1276,8 @@ document.addEventListener("keydown", (ev) => {
 // After every script has run (hub.js adds views), so the first show() finds them.
 window.addEventListener("DOMContentLoaded", async () => {
   await loadScopes();
-  if (parseHash().view) openHash();
+  const hashView = parseHash().view;
+  if (hashView && hashView !== "main") openHash();
   else {
     await updateBadge();
     show(startView(!$("badge").hidden));

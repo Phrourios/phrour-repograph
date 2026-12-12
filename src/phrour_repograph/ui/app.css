@@ -1,6 +1,6 @@
 :root {
   --ground: #0a0f11; --panel: #0f161a; --panel-2: #131c20; --raise: #18232803;
-  --rule: #213035; --rule-2: #2c3e44; --ink: #e6ecec; --soft: #b9c6c8; --muted: #8b9a9d; --dim: #5d6d70;
+  --rule: #213035; --rule-2: #2c3e44; --ink: #e6ecec; --soft: #b9c6c8; --muted: #8b9a9d; --dim: #7f9093;
   --teal: #4fd6cf; --amber: #f7b83d; --red: #ff6b6b; --green: #5fd38d; --violet: #b48cff;
   --orange: #ff9f6b; --blue: #6ea8ff; --pink: #f27fc0;
   --mono: ui-monospace, "JetBrains Mono", SFMono-Regular, Menlo, Consolas, monospace;
@@ -23,6 +23,9 @@ body {
 }
 button, input, select, textarea { font: inherit; color: inherit; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.skip { position: absolute; top: -60px; left: 10px; z-index: 100; padding: 10px 14px; border-radius: 8px;
+  background: var(--panel-2); color: var(--ink); border: 1px solid var(--rule-2); text-decoration: none; }
+.skip:focus { top: 8px; }
 .muted { color: var(--muted); } .small { font-size: 12.5px; } .mono { font-family: var(--mono); }
 h1 { font-size: 20px; letter-spacing: -0.01em; margin: 0 0 4px; font-weight: 650; }
 h2 { font-size: 13px; color: var(--soft); margin: 28px 0 10px; font-weight: 500; }
@@ -489,7 +492,7 @@ body[data-mode="expert"] .g-only { display: none !important; }
 .card { --c: var(--teal); display: flex; flex-direction: column; gap: 4px; padding: 14px; border-radius: var(--r); background: var(--panel);
   border: 1px solid var(--rule); position: relative; overflow: hidden; }
 .card::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 2px; background: var(--c); opacity: 0.8; }
-.card h3 { font-size: 12.5px; font-weight: 500; color: var(--soft); }
+.card h3, .card h2 { font-size: 12.5px; font-weight: 500; color: var(--soft); margin: 0; }
 .card .big { font: 600 28px/1.15 var(--sans); font-variant-numeric: tabular-nums; color: var(--ink); }
 .card p { margin: 0 0 6px; flex: 1; overflow-wrap: anywhere; }
 .card .tool { align-self: flex-start; }
