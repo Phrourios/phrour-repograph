@@ -1,0 +1,184 @@
+"""`up`: one command from a folder to a live UI, and a clean stop."""
+
+from __future__ import annotations
+
+import os
+import socket
+import subprocess
+import threading
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+from phrour_repograph.cli import main
+from phrour_repograph.graph import Graph
+from phrour_repograph.storelock import writer_lock
+from phrour_repograph.up import Up, UpOptions, bind_free_port, default_store, is_workspace, run_up
+
+
+@pytest.fixture(autouse=True)
+def _private_data_dir(tmp_path_factory, monkeypatch):
+    # The default store must never land in the real per-user data dir during a test.
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path_factory.mktemp("xdg-data")))
+
+
+def make_repo(root: Path) -> Path:
+    (root / "pkg").mkdir(parents=True)
+    (root / "pkg" / "__init__.py").write_text("", encoding="utf-8")
+    (root / "pkg" / "core.py").write_text("def fetch(url):\n    return url\n", encoding="utf-8")
+    (root / "tests").mkdir()
+    (root / "tests" / "test_core.py").write_text(
+        "from pkg.core import fetch\n\n\ndef test_fetch():\n    assert fetch('x')\n", encoding="utf-8"
+    )
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    return root
+
+
+def test_once_builds_graph_and_history_in_the_default_store(tmp_path, monkeypatch, capsys):
+    repo = make_repo(tmp_path / "demo")
+    assert main(["up", "--once", str(repo)]) == 0
+    store = default_store()
+    assert store.parents[2] == Path(os.environ["XDG_DATA_HOME"])
+    assert f"store: {store}" in capsys.readouterr().out
+    assert store.exists() and (store.parent / "history.db").exists()
+    graph = Graph.open_readonly(store)
+    try:
+        assert graph.stats()["files"] >= 3
+    finally:
+        graph.close()
+
+
+def test_once_with_db_flag(tmp_path, capsys):
+    repo = make_repo(tmp_path / "demo")
+    db = tmp_path / "s" / "graph.db"
+    assert main(["up", "--db", str(db), "--once", str(repo)]) == 0
+    assert db.exists() and (db.parent / "history.db").exists()
+    # the global --db works too
+    db2 = tmp_path / "t" / "graph.db"
+    assert main(["--db", str(db2), "up", "--once", str(repo)]) == 0
+    assert db2.exists()
+
+
+def test_default_store_per_platform():
+    env = {"HOME": "/h", "XDG_DATA_HOME": "/x", "LOCALAPPDATA": "C:/L"}
+    assert default_store(env, "linux") == Path("/x/phrour-repograph/store/graph.db")
+    assert default_store({"HOME": "/h"}, "linux") == Path("/h/.local/share/phrour-repograph/store/graph.db")
+    assert default_store(env, "darwin") == Path("/h/Library/Application Support/phrour-repograph/store/graph.db")
+    assert default_store(env, "win32") == Path("C:/L/phrour-repograph/store/graph.db")
+
+
+def test_workspace_detection(tmp_path, capsys):
+    space = tmp_path / "space"
+    make_repo(space / "one")
+    make_repo(space / "two")
+    (space / "notes").mkdir()
+    assert is_workspace(space)
+    assert not is_workspace(space / "one")
+    assert not is_workspace(space / "notes")
+    db = tmp_path / "graph.db"
+    assert main(["up", "--db", str(db), "--once", str(space)]) == 0
+    graph = Graph.open_readonly(db)
+    try:
+        repos = {row[0] for row in graph.conn.execute("SELECT DISTINCT repo FROM files")}
+    finally:
+        graph.close()
+    assert len(repos) == 2
+    assert all(name.startswith(("one", "two")) for name in repos)
+
+
+def test_port_fallback_when_taken():
+    held = socket.socket()
+    held.bind(("127.0.0.1", 0))
+    held.listen(1)
+    taken = held.getsockname()[1]
+    tried = []
+
+    def make(port):
+        tried.append(port)
+        sock = socket.socket()
+        try:
+            sock.bind(("127.0.0.1", port))
+        except OSError:
+            sock.close()
+            raise
+        return sock
+
+    try:
+        sock = bind_free_port(make, taken)
+        try:
+            assert sock.getsockname()[1] != taken
+            assert tried[0] == taken and len(tried) >= 2
+        finally:
+            sock.close()
+    finally:
+        held.close()
+
+
+def test_print_service(tmp_path, capsys):
+    repo = make_repo(tmp_path / "demo")
+    db = tmp_path / "graph.db"
+    assert main(["up", "--db", str(db), "--port", "9000", "--print-service", str(repo)]) == 0
+    unit = capsys.readouterr().out
+    assert "[Service]" in unit and "[Install]" in unit and "WantedBy=default.target" in unit
+    exec_line = next(line for line in unit.splitlines() if line.startswith("ExecStart="))
+    assert " up --db " in exec_line and str(db) in exec_line and "--port 9000" in exec_line
+    assert exec_line.endswith(str(repo))
+    assert "--print-service" not in exec_line
+    assert not db.exists()  # printed only: nothing indexed, nothing installed
+
+
+def _get(url: str) -> str:
+    with urllib.request.urlopen(url, timeout=10) as response:  # noqa: S310 - loopback test server
+        return response.read().decode("utf-8", "replace")
+
+
+def test_run_serves_and_stops_cleanly(tmp_path):
+    repo = make_repo(tmp_path / "demo")
+    db = tmp_path / "store" / "graph.db"
+    held = socket.socket()
+    held.bind(("127.0.0.1", 0))
+    held.listen(1)
+    taken = held.getsockname()[1]
+    stop = threading.Event()
+    box: dict = {}
+
+    options = UpOptions(db=db, paths=[repo], port=taken, record_every=0.2, interval=0.1, debounce=0.05)
+    thread = threading.Thread(
+        target=lambda: box.setdefault("code", run_up(options, stop=stop, on_start=lambda up: box.setdefault("up", up)))
+    )
+    thread.start()
+    try:
+        for _ in range(200):
+            if "up" in box:
+                break
+            threading.Event().wait(0.05)
+        up: Up = box["up"]
+        assert up.ready.wait(60)
+        assert up.url and f":{taken}/" not in up.url  # port fallback in the live path
+        page = _get(up.url)
+        assert "<html" in page.lower()
+        assert '"files"' in _get(up.url + "api/stats")
+        # a file save reaches the graph through the watcher
+        (repo / "pkg" / "extra.py").write_text("def extra():\n    return 2\n", encoding="utf-8")
+        for _ in range(100):
+            graph = Graph.open_readonly(db)
+            try:
+                found = graph.query(name="extra", kind="function")
+            finally:
+                graph.close()
+            if found:
+                break
+            threading.Event().wait(0.1)
+        assert found
+    finally:
+        stop.set()
+        thread.join(30)
+        held.close()
+    assert not thread.is_alive()
+    assert box["code"] == 0
+    assert not any(t.name.startswith("up-") and t.is_alive() for t in threading.enumerate())
+    with writer_lock(db, timeout=0):
+        pass  # released: a new writer gets it at once
+    with pytest.raises(OSError):
+        _get(up.url)

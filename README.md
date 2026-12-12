@@ -22,6 +22,26 @@ Status: 0.2.0, published on PyPI. The Python, infrastructure, detection rule and
 indexers, the graph store, change impact, test selection, CLI and the dual-era MCP server work.
 The MCP registry listing is pending.
 
+## Quick start
+
+```bash
+pipx install phrour-repograph
+phrour-repograph up ~/code/my-repo        # or a folder that holds several repositories
+```
+
+`up` prints the store path, indexes each path, records a history baseline, then serves the
+UI at `http://127.0.0.1:8765/` (the next free port if 8765 is taken). While it runs, file
+saves update the graph and a record every 60 s feeds the Changes view. Ctrl-C stops it.
+
+- The store is `$XDG_DATA_HOME/phrour-repograph/store/graph.db` (`~/Library/Application
+  Support` on macOS, `%LOCALAPPDATA%` on Windows). `--db PATH` picks another one.
+- `--open` opens a browser. `--record-every 300` records less often. `--host` binds a
+  non-loopback address and prints a warning; prefer `tailscale serve` with `--allow-host`.
+- `up --once` indexes and records the baseline, then exits (for CI).
+- `up --print-service` prints a systemd user unit for the same command; it installs nothing.
+- Embed runs only with the `vectors` extra. Observe runs only when the operator config has
+  `[observe]` targets.
+
 <!-- phrourios:getting-started:start -->
 <!-- phrourios:glance:start -->
 ## At a glance

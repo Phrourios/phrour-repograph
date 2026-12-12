@@ -175,6 +175,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_mcp = sub.add_parser("mcp", help="serve the graph over MCP on stdio")
     p_mcp.add_argument("--json", action="store_true")
 
+    from . import cli_up  # `up` (0.5): registers its parser and its COMMANDS entry
+    cli_up.register(sub, COMMANDS)
+
     bridge.add_commands(sub)
     cli_live.register(sub)
     cli_history.register(sub)
