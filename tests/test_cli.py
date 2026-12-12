@@ -276,3 +276,15 @@ def test_impact_accepts_an_absolute_path_inside_the_repo(db: str, repo: Path, ca
     assert code == 0
     affected = {item["key"] for item in data["impact"]["affected"]}
     assert f"module:{identity(repo)}:api" in affected
+
+
+def test_default_db_is_the_per_user_store(tmp_path, monkeypatch, capsys):
+    """Every command, not only `up`, must default to the per-user store."""
+    from phrour_repograph.up import default_store
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg"))
+    monkeypatch.delenv("LOCALAPPDATA", raising=False)
+    assert main(["doctor"]) == 2
+    out, err = capsys.readouterr()
+    assert str(default_store()) in out + err
