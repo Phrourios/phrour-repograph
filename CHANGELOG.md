@@ -17,6 +17,11 @@ All notable changes to this project are documented here. The format follows
 - Contract: `docs/photophore-bridge.md`, a byte copy of Photophore's
   `docs/integrations/repograph.md`.
 
+### Fixed (Photophore bridge)
+- `import-observed` holds the store's writer lock, like `index` and `--refresh`,
+  so a `watch` batch cannot interleave with an import. A second import of the
+  same file changes no node count and adds no history event (tested).
+
 ### Changed (ontology 0.3)
 - New edge kind `runs`; `ONTOLOGY_VERSION` is 0.3. The store schema stays 3, so existing
   stores open without a rebuild. `export` and the reach document now report ontology 0.3.

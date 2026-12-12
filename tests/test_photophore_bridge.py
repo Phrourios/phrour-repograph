@@ -173,6 +173,32 @@ def test_idempotent_reimport_gives_the_same_graph(tmp_path):
     other.close()
 
 
+def test_reimport_adds_no_history_events(tmp_path):
+    """A second import of the same file leaves `record` with nothing to say."""
+    from phrour_repograph.history import HistoryStore, record
+
+    db = tmp_path / "graph.db"
+    source = write(tmp_path, inventory(two_hosts()))
+    graph = Graph(db)
+    import_observed(graph, source)
+    before = graph.stats()
+    graph.close()
+
+    history = HistoryStore(tmp_path / "history.db")
+    first = record(db, history)
+    assert first["baseline"] is True and first["events"] == 0
+
+    graph = Graph(db)
+    import_observed(graph, source)
+    after = graph.stats()
+    graph.close()
+    assert after == before  # same node and edge counts per kind
+
+    second = record(db, history)
+    assert second["changes"] == 0 and second["events"] == 0
+    history.close()
+
+
 @pytest.mark.parametrize(
     "overrides, needle",
     [
@@ -276,3 +302,43 @@ def test_cli_json_and_missing_db(tmp_path):
     assert code == 0
     summary = json.loads(out)
     assert (summary["hosts"], summary["ports"], summary["services"], summary["edges"]) == (2, 3, 2, 5)
+
+
+def test_import_waits_for_the_writer_lock(tmp_path):
+    """An import is a writer: it waits behind a held lock, like `index` and `--refresh`."""
+    import threading
+    import time
+
+    from phrour_repograph.storelock import writer_lock
+
+    db = tmp_path / "graph.db"
+    Graph(db).close()
+    source = write(tmp_path, inventory(two_hosts()))
+    done: list[int] = []
+    with writer_lock(db):
+        worker = threading.Thread(
+            target=lambda: done.append(run(["--db", str(db), "import-observed", str(source)])[0])
+        )
+        worker.start()
+        time.sleep(0.5)
+        assert worker.is_alive() and not done  # blocked behind the held lock
+    worker.join(timeout=20)
+    assert done == [0]
+
+
+def test_import_opens_no_socket(tmp_path, monkeypatch):
+    """The bridge is file-to-file: import must work with every network call refused."""
+    import socket
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("import-observed tried to use the network")
+
+    monkeypatch.setattr(socket, "socket", refuse)
+    monkeypatch.setattr(socket, "create_connection", refuse)
+    monkeypatch.setattr(socket, "getaddrinfo", refuse)
+
+    db = tmp_path / "graph.db"
+    Graph(db).close()
+    code, out, err = run(["--db", str(db), "import-observed", str(write(tmp_path, inventory(two_hosts())))])
+    assert code == 0, err
+    assert "imported 2 host(s)" in out

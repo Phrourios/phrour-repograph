@@ -253,14 +253,22 @@ def _cmd_import_observed(args) -> int:
         print(f"phrour-repograph: no database at {args.db}", file=sys.stderr)
         print(f"next: phrour-repograph --db {args.db} init", file=sys.stderr)
         return 2
-    graph = Graph(args.db)
-    try:
-        summary = import_observed(graph, args.file)
-    except (ObservedError, OSError) as exc:
-        print(f"phrour-repograph: {printable(str(exc))}", file=sys.stderr)
-        return 2
-    finally:
-        graph.close()
+    from .storelock import writer_lock
+
+    def waiting() -> None:
+        print(f"phrour-repograph: another writer holds {args.db}; waiting", file=sys.stderr, flush=True)
+
+    # An import is a write, like `index`: hold the store's one-writer lock so a
+    # concurrent `watch` batch cannot interleave with it, and readers see one run.
+    with writer_lock(args.db, on_wait=waiting):
+        graph = Graph(args.db)
+        try:
+            summary = import_observed(graph, args.file)
+        except (ObservedError, OSError) as exc:
+            print(f"phrour-repograph: {printable(str(exc))}", file=sys.stderr)
+            return 2
+        finally:
+            graph.close()
     if args.json:
         print(json.dumps(summary, indent=2, sort_keys=True))
         return 0
