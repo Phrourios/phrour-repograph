@@ -22,6 +22,26 @@ Status: 0.2.0, published on PyPI. The Python, infrastructure, detection rule and
 indexers, the graph store, change impact, test selection, CLI and the dual-era MCP server work.
 The MCP registry listing is pending.
 
+## Quick start
+
+```bash
+pipx install phrour-repograph
+phrour-repograph up ~/code/my-repo        # or a folder that holds several repositories
+```
+
+`up` prints the store path, indexes each path, records a history baseline, then serves the
+UI at `http://127.0.0.1:8765/` (the next free port if 8765 is taken). While it runs, file
+saves update the graph and a record every 60 s feeds the Changes view. Ctrl-C stops it.
+
+- The store is `$XDG_DATA_HOME/phrour-repograph/store/graph.db` (`~/Library/Application
+  Support` on macOS, `%LOCALAPPDATA%` on Windows). `--db PATH` picks another one.
+- `--open` opens a browser. `--record-every 300` records less often. `--host` binds a
+  non-loopback address and prints a warning; prefer `tailscale serve` with `--allow-host`.
+- `up --once` indexes and records the baseline, then exits (for CI).
+- `up --print-service` prints a systemd user unit for the same command; it installs nothing.
+- Embed runs only with the `vectors` extra. Observe runs only when the operator config has
+  `[observe]` targets.
+
 <!-- phrourios:getting-started:start -->
 <!-- phrourios:glance:start -->
 ## At a glance
@@ -207,6 +227,28 @@ phrour-repograph --db .phrour-repograph/graph.db history diff 12 40 --json
 Events are ranked: a new endpoint or a package that moved closer to an endpoint is high, a new
 advisory on a package an endpoint reaches is critical, and a host that stops answering in an
 `observe` run is high. `serve-ui` opens on the Changes view when something is new.
+
+### The UI as the hub: `serve-ui`
+
+`serve-ui` opens on the Brief: one verdict sentence, an exposure radar of every package by its
+distance to an entry point, and next steps that open the view to act in. Review a branch, walk a
+blast radius, read attack paths and watch the ping map from the same page. `Ctrl+K` reaches every
+view, action and node. Guided mode explains each view; Expert mode shows every control. The page
+installs as an app and stays readable offline. See [docs/ui.md](docs/ui.md).
+
+### Review a pull request: `review`
+
+`review` indexes the base and head commits of a change set and reports what the change does to
+the graph: new endpoints, packages that became reachable from one, security nodes in the blast
+radius, and the tests to run. Markdown for a PR comment, or JSON. The work tree is not touched.
+
+```bash
+phrour-repograph review                          # origin/HEAD...HEAD, as the PR page shows it
+phrour-repograph review main...feature --fail-on high --output review.md   # CI: exit 3 on high+
+```
+
+Homelab (5,900 files): 25 s cold, 2 s once the base commit is cached. CI setup and the event
+table: [docs/review.md](docs/review.md).
 
 <!-- mcp-name: io.github.Phrourios/phrour-repograph -->
 

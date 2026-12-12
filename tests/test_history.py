@@ -88,6 +88,8 @@ def test_new_endpoint_and_reach_are_ranked_high(tmp_path: Path, repo: Path):
     types = [e["type"] for e in events]
     assert types[0] in ("endpoint.added", "reach.new")  # newest first, worst first
     assert {"endpoint.added", "reach.new", "dependency.added", "code.changed"} <= set(types)
+    summary_title = next(e["title"] for e in events if e["type"] == "code.changed")
+    assert "functions +" in summary_title and "classs" not in summary_title
     by_type = {e["type"]: e for e in events}
     assert by_type["endpoint.added"]["severity"] == "high"
     assert "POST /admin/login" in by_type["endpoint.added"]["title"]
@@ -275,3 +277,32 @@ def test_ui_history_endpoints_are_read_only(tmp_path: Path, repo: Path):
         app.api_snapshot({"id": ["99"]})
     assert app.api_changes({}) == app.api_changes({})
     assert (_sha(hist), hist.stat().st_mtime_ns) == before
+
+
+def test_last_change_gives_edited_files_and_skips_deletions(tmp_path: Path, repo: Path):
+    db = _recorded(tmp_path, repo)  # snapshot 2 grew app.py and requirements.txt
+    app = App(db)
+    last = app.api_lastchange({"repo": ["demo"]})
+    assert last["snapshot"] == 2 and "app.py" in last["files"]
+    # A later change that only deletes a file does not replace the last edit.
+    (repo / "auth.py").unlink()
+    _index(db, repo)
+    store = HistoryStore(db.parent / "history.db")
+    assert record(db, store)["snapshot"] == 3
+    store.close()
+    again = app.api_lastchange({"repo": ["demo"]})
+    assert again["snapshot"] == 2 and "auth.py" not in again["files"]
+    assert app.api_lastchange({"repo": ["nobody"]}) == {"snapshot": None, "taken": None, "files": []}
+    with pytest.raises(UsageError):
+        app.api_lastchange({})
+
+
+def test_impact_accepts_a_long_file_list_but_caps_the_count(tmp_path: Path, repo: Path):
+    db = tmp_path / "store" / "graph.db"
+    _index(db, repo)
+    app = App(db)
+    many = ",".join(["app.py"] + [f"pkg/deep/folder/module_{i:03d}.py" for i in range(150)])
+    assert len(many) > 2000
+    assert app.api_impact({"repo": ["demo"], "files": [many]})["changed_files"]
+    with pytest.raises(UsageError):
+        app.api_impact({"repo": ["demo"], "files": [",".join(f"f{i}.py" for i in range(201))]})

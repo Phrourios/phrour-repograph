@@ -20,7 +20,81 @@ All notable changes to this project are documented here. The format follows
 ### Changed (ontology 0.3)
 - New edge kind `runs`; `ONTOLOGY_VERSION` is 0.3. The store schema stays 3, so existing
   stores open without a rebuild. `export` and the reach document now report ontology 0.3.
+### Added (0.5.0, `up`: one command from install to a live UI)
+- `up PATH [PATH...]` picks a store (`--db`, else the per-user data dir: XDG on Linux,
+  Application Support on macOS, LOCALAPPDATA on Windows), indexes each path (a folder with
+  child git repositories is indexed as a workspace), records a history baseline, then runs a
+  watcher, a record loop (`--record-every`, default 60 s), observe on its own schedule (`--observe-every`, default 300 s, at least 30 s) and the UI in one process. The UI
+  binds 127.0.0.1 on port 8765 or the next free port; a non-loopback `--host` prints a
+  warning. Embed runs only with the `vectors` extra; observe runs only with `[observe]`
+  targets. Ctrl-C or SIGTERM exits 0 with the writer lock free.
+- `up --once` stops after the baseline (CI). `up --print-service` prints a systemd user unit
+  and installs nothing.
+- Measured on omarchy, 2026-12-12: a copy of the CyberGraph repository (120 files, 1,109
+  nodes) goes from an empty store to a served first page in 0.67 to 0.73 s (4 runs).
+### Added (UI hub, 2026-12-12)
+- Brief, the new home view: a verdict sentence, an exposure radar (each package by its distance to
+  an entry point, a sector per repository, advisories ringed, new events ripple), cards, next
+  steps and repositories ranked by exposure. New API `/api/posture`, cached per repository.
+- Review view: run `review` from the page with branch pickers, "As a PR" or "Direct", copy the
+  PR comment or the `pytest` command. New APIs `/api/refs` and `/api/review` (background job,
+  one at a time, plain refs only).
+- Command palette (`Ctrl+K`): views, actions, scope and graph nodes.
+- Guided and Expert modes, chosen on the first visit; Guided adds a closable hint to each view.
+- Menu sheet: scope (the only scope control on a phone), mode, palette, install.
+- Installable app: manifest, icons, a network-first service worker; offline, the page shows the
+  last saved answers and says so.
 
+### Fixed (UI hub)
+- Severity tiles in Changes were `div`s without keyboard support, and they counted only the
+  filtered list (pick "High" and the others fell to 0). They are buttons and count the range.
+- On a phone the toast covered the primary button for 6 s; it now sits under the top bar and a
+  tap closes it. The phone layout was 19 px wider than the screen (the search input's default
+  width). All eight views now fit the phone rail.
+- Dates older than two days read in days, not hours.
+
+### Fixed (UI audit, 2026-12-12)
+- Evidence badges flew out of place in Attack paths (over the filter chips, the title and the
+  canvas corner). Cause: the 0.4 rail counter reused the class `.badge` with `position: absolute`.
+  It is now `.rail-badge`. The package list wrapper reused the Changes card class `.ev`; it is now
+  `.pkg-ev`.
+- Impact opened with an empty repository box when the scope was "All repositories"; it now picks
+  the largest repository, and the empty repository key no longer appears in the list.
+- Changes said "Nothing new since your last visit" above a list of events on a first visit. A
+  first visit now reads "Recent changes" and says that new events count from this visit.
+- The atlas fitted nodes under its toolbar and legend; `fit` now uses their real heights.
+- Overview: 8 tiles in a 7-column grid left one tile alone on a second row; now 4 by 2.
+- `/api/impact` refused a long file list (the 2,000-character parameter limit); `files` now takes
+  up to 30,000 characters and at most 200 paths.
+
+### Added (UI)
+- Impact: "Files from the last change" fills in the files of the newest recorded edit to the
+  repository and walks the graph. New API `/api/lastchange?repo=`; deleted files are left out,
+  since they have no blast radius.
+- Keyboard: `?` (or the top bar button) lists the shortcuts; `j`/`k` move through Changes,
+  `Enter` opens the selected event, `s` watches it.
+- Deep links: `#view/<node key>` opens that node; the address bar follows the inspector.
+
+### Changed (UI)
+- Section labels are sentence case without wide tracking; the primary button has no gradient or
+  glow.
+
+### Added (0.5.0, `review`: the graph comes to the reviewer)
+- `review [BASE..HEAD | BASE...HEAD | BASE]`: exports both commits with `git archive`, indexes
+  them into throwaway stores under one repository key, and ranks the difference with the
+  `record` rules (new endpoint, reach new or escalated, new package, security nodes). Adds the
+  blast radius of the changed files and the tests that reach them, grouped by file with a
+  `pytest` command. Markdown (`--output`) or `--json`; `--fail-on SEVERITY` exits 3 for CI.
+- The head store is the base store plus a re-index of the changed files (the `watch` path);
+  `--full` indexes from scratch and gives the same result (tested). Indexed base commits are
+  cached in `$XDG_CACHE_HOME/phrour-repograph/review`, 8 at most, keyed by commit, repository
+  key, trust rules and version. Homelab, 5 commits: 52 s full, 25 s cold, 2 s cached.
+- Names from the reviewed code are escaped or set in code spans in the Markdown, so a crafted
+  route or function name cannot inject links or HTML into a PR comment (tested).
+- `history.diff_facts`, `fact_row` and `rank_changes`: the diff and ranking `record` uses, now
+  shared with `review`.
+- The export skips symbolic links, as `index` does, so an absolute link cannot stop a review.
+- docs/review.md: what it reports, how it works, GitHub and Forgejo Actions setup.
 ### Added (0.4.0, Changes: the reason to come back)
 - `record`: diffs the store against the last recorded state and writes a change log and ranked
   events to `history.db`, a sibling file the deterministic commands never read. Opens

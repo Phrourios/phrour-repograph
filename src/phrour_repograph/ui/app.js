@@ -47,7 +47,7 @@ const EDGE = {
 const edgeOf = (k) => EDGE[k] || { color: "#7d8f93", label: k };
 const DEFAULT_EDGES = new Set(["member", "imports", "calls", "handles", "detects", "defines", "affects", "exposes"]);
 const SEC = new Set(["rule", "control", "identity", "vulnerability", "service", "endpoint", "technique"]);
-const EVIDENCE_RANK = { "endpoint-call": 0, "entrypoint-call": 1, "endpoint-reference": 2, "entrypoint-reference": 3, called: 4, imported: 5, "test-only": 6, "not-imported": 7 };
+const EVIDENCE_RANK = { "endpoint-call": 0, "entrypoint-call": 1, "endpoint-reference": 2, "entrypoint-reference": 3, "endpoint-import": 3.5, "entrypoint-import": 3.6, called: 4, imported: 5, "test-only": 6, "not-imported": 7 };
 
 // ---------- helpers ----------
 function el(tag, attrs, ...kids) {
@@ -57,6 +57,8 @@ function el(tag, attrs, ...kids) {
     if (k === "class") node.className = v;
     else if (k === "bg") node.style.background = v;
     else if (k === "fg") node.style.color = v;
+    // CSS custom properties through the CSSOM: the CSP refuses style attributes.
+    else if (k === "css") for (const [p, val] of Object.entries(v)) node.style.setProperty(p, val);
     else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
     else node.setAttribute(k, v === true ? "" : v);
   }
@@ -87,7 +89,8 @@ function ago(iso) {
   const s = Math.max(0, (Date.now() - Date.parse(iso)) / 1000);
   if (s < 60) return Math.round(s) + "s ago";
   if (s < 3600) return Math.round(s / 60) + "m ago";
-  return Math.round(s / 3600) + "h ago";
+  if (s < 172800) return Math.round(s / 3600) + "h ago";
+  return Math.round(s / 86400) + "d ago";
 }
 function toast(msg, info) {
   const t = $("toast");
@@ -106,6 +109,9 @@ async function api(route, params) {
   const res = await fetch("/api/" + route + (qs ? "?" + qs : ""), { headers: { Accept: "application/json" } });
   const data = await res.json().catch(() => ({ error: "bad response" }));
   if (!res.ok) throw new Error(data.error || res.statusText);
+  // The service worker answered from its saved copy: say so once, so nobody mistakes it for live data.
+  if (res.headers.get("X-RG-Offline") && !api.warned) { api.warned = true; toast("Offline: showing the last saved copy."); }
+  else if (!res.headers.get("X-RG-Offline")) api.warned = false;
   return data;
 }
 const store = {
@@ -144,20 +150,42 @@ const state = {
   expanded: new Map(), feed: [], baseline: null,
 };
 const loaders = {};
+// Rail order; the number keys follow it.
+const VIEW_ORDER = ["brief", "changes", "atlas", "review", "paths", "impact", "network", "overview"];
+// The hash is "#view" or "#view/<node key>": a link that opens one node can be shared.
+function parseHash() {
+  const raw = (location.hash || "").slice(1), cut = raw.indexOf("/");
+  if (cut < 0) return { view: raw, key: null };
+  let key = null;
+  try { key = decodeURIComponent(raw.slice(cut + 1)) || null; } catch { key = null; }
+  return { view: raw.slice(0, cut), key };
+}
+function setHash(view, key) {
+  const want = "#" + view + (key ? "/" + encodeURIComponent(key) : "");
+  if (location.hash !== want) history.replaceState(null, "", want);
+}
 function show(view) {
   if (!document.getElementById(view)) view = "atlas";
   if (state.view !== view && !inspector.hidden) closeInspector();
   if (state.view === "changes" && view !== "changes") markSeen();
   state.view = view;
-  document.querySelectorAll(".rail button").forEach((b) => b.classList.toggle("on", b.dataset.view === view));
+  document.querySelectorAll(".rail button").forEach((b) => {
+    b.classList.toggle("on", b.dataset.view === view);
+    if (b.dataset.view === view) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+  });
   document.querySelectorAll(".view").forEach((p) => p.classList.toggle("on", p.id === view));
-  if (location.hash !== "#" + view) history.replaceState(null, "", "#" + view);
+  if (parseHash().view !== view) setHash(view);
   loaders[view] && loaders[view]();
   for (const g of Object.values(views)) g && g.resize();
 }
 const views = {};
 document.querySelectorAll(".rail button").forEach((b) => b.addEventListener("click", () => show(b.dataset.view)));
-window.addEventListener("hashchange", () => show(location.hash.slice(1)));
+window.addEventListener("hashchange", () => openHash());
+function openHash() {
+  const { view, key } = parseHash();
+  show(view || "atlas");
+  if (key) state.view === "atlas" ? revealInAtlas(key) : openInspector(key, state.view);
+}
 window.addEventListener("resize", () => { for (const g of Object.values(views)) g && g.resize(); });
 
 // ---------- atlas ----------
@@ -280,7 +308,16 @@ function renderEdgeChips() {
   for (const sub of state.expanded.values()) for (const n of sub.nodes) present.add(n.kind);
   fill($("legend"), ...Object.keys(KIND).filter((k) => present.has(k)).map(legendItem),
     el("span", { class: "muted" }, "dashed = inferred · ring = security"));
+  atlasInsets();
 }
+// Fit the graph between the toolbar and the legend, so no node starts under a panel.
+function atlasInsets() {
+  const tl = document.querySelector("#atlas .hud.tl"), lg = $("legend");
+  if (!tl || !lg || !views.atlas) return;
+  views.atlas.o.topInset = tl.offsetTop + tl.offsetHeight + 8;
+  views.atlas.o.bottomInset = lg.offsetHeight ? lg.offsetHeight + 14 : 0;
+}
+window.addEventListener("resize", atlasInsets);
 function pressed(id, on) { $(id).setAttribute("aria-pressed", String(on)); }
 $("t-inferred").addEventListener("click", () => {
   state.inferred = !state.inferred; store.set("inferred", state.inferred); pressed("t-inferred", state.inferred);
@@ -367,9 +404,10 @@ function setCover() {
   }
 }
 new MutationObserver(setCover).observe(inspector, { attributes: true, attributeFilter: ["hidden"] });
-function closeInspector() { inspector.hidden = true; views.atlas.select(null); views.atlas.focusOn(null); }
+function closeInspector() { inspector.hidden = true; views.atlas.select(null); views.atlas.focusOn(null); setHash(state.view); }
 async function openInspector(key, from) {
   inspector.hidden = false;
+  setHash(state.view, key);
   setCover();
   const body = $("insp-body");
   fill(body, el("div", { class: "loading" }, el("span", { class: "spinner" })));
@@ -431,7 +469,8 @@ function navigateTo(key) {
 }
 
 // ---------- search ----------
-const q = $("q"), results = $("results");
+const q = $("q"), results = $("results"), searchStatus = $("search-status");
+function searchOpen(open) { results.hidden = !open; q.setAttribute("aria-expanded", String(open)); }
 let searchMode = "text", searchTimer = null, searchSeq = 0, cursor = -1;
 $("mode").addEventListener("click", () => {
   searchMode = searchMode === "text" ? "semantic" : "text";
@@ -439,38 +478,41 @@ $("mode").addEventListener("click", () => {
   runSearch();
 });
 q.addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(runSearch, searchMode === "semantic" ? 400 : 160); });
-q.addEventListener("focus", () => { if (results.children.length) results.hidden = false; });
+q.addEventListener("focus", () => { if (results.children.length) searchOpen(true); });
 q.addEventListener("keydown", (ev) => {
   const items = [...results.children].filter((li) => li.dataset.key);
   if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
     ev.preventDefault();
     cursor = Math.max(0, Math.min(items.length - 1, cursor + (ev.key === "ArrowDown" ? 1 : -1)));
     items.forEach((li, i) => li.setAttribute("aria-selected", String(i === cursor)));
+    if (items[cursor]) q.setAttribute("aria-activedescendant", items[cursor].id); else q.removeAttribute("aria-activedescendant");
     items[cursor] && items[cursor].scrollIntoView({ block: "nearest" });
   } else if (ev.key === "Enter") {
     ev.preventDefault();
     const pick = items[Math.max(cursor, 0)]; if (pick) choose(pick.dataset.key);
-  } else if (ev.key === "Escape") { results.hidden = true; q.blur(); }
+  } else if (ev.key === "Escape") { searchOpen(false); q.blur(); }
 });
-document.addEventListener("pointerdown", (ev) => { if (!$("search").contains(ev.target)) results.hidden = true; });
+document.addEventListener("pointerdown", (ev) => { if (!$("search").contains(ev.target)) searchOpen(false); });
 async function runSearch() {
   const text = q.value.trim();
   const seq = ++searchSeq;
-  if (!text) { results.hidden = true; fill(results, ); return; }
-  results.hidden = false; cursor = -1;
+  if (!text) { searchOpen(false); fill(results); searchStatus.textContent = ""; return; }
+  searchOpen(true); cursor = -1;
   fill(results, el("li", { class: "muted" }, searchMode === "semantic" ? "Ranking…" : "Searching…"));
   try {
     const data = await api("search", { q: text, mode: searchMode, limit: 30 });
     if (seq !== searchSeq) return;
-    fill(results, ...data.results.map((n) => el("li", { "data-key": n.key, role: "option", onclick: () => choose(n.key) },
+    fill(results, ...data.results.map((n, i) => el("li", { "data-key": n.key, role: "option", id: "res-" + i,
+      "aria-selected": "false", onclick: () => choose(n.key) },
       el("span", { class: "badge", fg: kindOf(n.kind).color }, n.kind),
       el("span", { class: "nm" }, n.name || n.key),
       n.label === "ranked" ? el("span", { class: "score" }, n.score.toFixed(3)) : el("span", {}),
       el("span", { class: "pt" }, (n.path ? n.path + (n.line ? ":" + n.line : "") : n.key) + (n.repo ? "  ·  " + shortRepo(n.repo) : "")))));
     if (!data.results.length) fill(results, el("li", { class: "muted" }, "No match."));
+    searchStatus.textContent = data.results.length ? `${data.results.length} result(s)` : "No match";
   } catch (e) { if (seq === searchSeq) fill(results, el("li", { class: "muted" }, e.message)); }
 }
-function choose(key) { results.hidden = true; q.blur(); revealInAtlas(key); }
+function choose(key) { searchOpen(false); q.removeAttribute("aria-activedescendant"); q.blur(); revealInAtlas(key); }
 
 // ---------- overview ----------
 async function loadOverview() {
@@ -572,6 +614,9 @@ async function loadPaths() {
     fill(sel, ...repos.map((r) => el("option", { value: r }, `${shortRepo(r)}${depCount.get(r) ? " · " + depCount.get(r) + " dep links" : ""}`)));
     sel.value = pathsState.repo || state.scope || repos[0] || "";
   }
+  // Another view (the Brief radar, the palette) can ask for one package: pathsState.want.
+  const want = pathsState.want;
+  if (want) { pathsState.want = null; sel.value = want.repo; await loadReach(want.repo, want.key); return; }
   if (pathsState.repo !== sel.value || !pathsState.reach) await loadReach(sel.value);
 }
 loaders.paths = loadPaths;
@@ -613,7 +658,7 @@ function renderPaths(focusKey) {
     const v = vulnFor(p.key);
     const li = el("li", { class: "pkg" + (v.length ? " vuln" : "") + (pathsState.pkg === p.key ? " on" : ""), "data-key": p.key, onclick: () => drawPackage(p.key) },
       el("span", { class: "nm" }, p.name),
-      el("span", { class: "ev" }, v.length ? el("span", { class: "badge vuln" }, `${v.length} advisory`) : null, " ", el("span", { class: "badge " + p.evidence }, p.evidence)),
+      el("span", { class: "pkg-ev" }, v.length ? el("span", { class: "badge vuln" }, `${v.length} advisory`) : null, " ", el("span", { class: "badge " + p.evidence }, p.evidence)),
       el("span", { class: "sub" }, `${fmt(p.chains_total)} chain(s) · ${fmt(p.importers.length)} importer(s) · ${fmt((p.uses || []).length)} use(s) · mapping ${p.mapping.provenance}${p.mapping.provenance === "inferred" ? " " + p.mapping.confidence : ""}`));
     return li;
   }));
@@ -714,9 +759,26 @@ async function loadImpactRepos() {
   const sel = $("impact-repo");
   if (sel.options.length) return;
   if (!state.stats) await loadScopes();
-  fill(sel, ...Object.keys(state.stats.repos || {}).sort().map((r) => el("option", { value: r }, r)));
-  if (state.scope) sel.value = state.scope;
+  const repos = state.stats.repos || {};
+  const names = Object.keys(repos).filter(Boolean).sort();
+  fill(sel, ...names.map((r) => el("option", { value: r }, shortRepo(r))));
+  // "All repositories" is scope "": no option has that value, so fall back to the largest repository.
+  const largest = names.slice().sort((a, b) => (repos[b].files || 0) - (repos[a].files || 0))[0];
+  sel.value = state.scope && repos[state.scope] ? state.scope : largest || "";
 }
+$("impact-last").addEventListener("click", async () => {
+  const btn = $("impact-last"), repo = $("impact-repo").value;
+  if (!repo) return;
+  btn.disabled = true;
+  try {
+    const d = await api("lastchange", { repo });
+    if (!d.files.length) { toast("No recorded edit to this repository yet. It appears after the next record that sees an added or changed file."); return; }
+    $("impact-files").value = d.files.join("\n");
+    toast(`${d.files.length} file(s) from snapshot #${d.snapshot}, ${ago(d.taken)}`, true);
+    runImpact();
+  } catch (e) { toast("Could not read the last change: " + e.message); }
+  finally { btn.disabled = false; }
+});
 loaders.impact = loadImpactRepos;
 $("impact-depth").addEventListener("input", (ev) => { $("impact-depth-out").textContent = ev.target.value; });
 $("impact-form").addEventListener("submit", (ev) => { ev.preventDefault(); runImpact(); });
@@ -910,7 +972,8 @@ function markWatched() {
 }
 function eventIsNew(e) { return changes.seen != null && e.id > changes.seen; }
 async function loadChanges() {
-  const params = { severity: changes.min, repo: state.scope, limit: 400 };
+  // All severities come back: the tiles count the whole range, the list shows changes.min and up.
+  const params = { severity: "info", repo: state.scope, limit: 400 };
   if (changes.range === "new" && changes.seen != null) params.after = changes.seen;
   else if (changes.range === "24h" || changes.range === "7d") params.since = changes.range;
   if (changes.watchOnly) params.watch = watch.list.map((w) => w.key.startsWith("repo:") ? w.key.slice(5) : w.key);
@@ -919,7 +982,11 @@ async function loadChanges() {
       api("changes", params, true),
       api("changes", { since: "7d", limit: 1000, snapshots: 0, repo: state.scope }),
     ]);
+    const keep = SEV.slice(0, SEV.indexOf(changes.min) + 1);
+    d.all = d.events; d.events = d.all.filter((e) => keep.includes(e.severity));
     changes.data = d; changes.newest = d.newest;
+    // A first visit has no mark yet: show the backlog as "recent", and count new events from now on.
+    changes.firstVisit = changes.seen == null;
     if (changes.seen == null) { changes.seen = d.newest; store.set("seenEvent", d.newest); }
     renderChanges(d, week.events);
   } catch (e) { toast("Changes: " + e.message); }
@@ -930,14 +997,18 @@ function renderChanges(d, week) {
   for (const b of document.querySelectorAll("#ch-min button")) b.classList.toggle("on", b.dataset.min === changes.min);
   pressed("ch-watch", changes.watchOnly);
   const unseen = d.events.filter(eventIsNew).length;
-  $("ch-title").textContent = changes.range === "new" ? (unseen ? `${fmt(unseen)} new since your last visit` : "Nothing new since your last visit") : "Changes";
+  $("ch-title").textContent = changes.range !== "new" ? "Changes"
+    : changes.firstVisit ? (d.events.length ? "Recent changes" : "No changes recorded yet")
+    : unseen ? `${fmt(unseen)} new since your last visit` : "Nothing new since your last visit";
   $("ch-meta").textContent = d.recording
     ? `history.db · ${fmt(d.snapshots.length)} recent snapshot(s) · last check ${d.checked ? ago(d.checked) : "never"}${state.scope ? " · " + shortRepo(state.scope) : ""}`
     : "No history yet.";
+  if (changes.firstVisit && d.recording) $("ch-meta").textContent += " · new events count from this visit";
   const counts = Object.fromEntries(SEV.map((s) => [s, 0]));
-  for (const e of d.events) counts[e.severity]++;
+  for (const e of d.all || d.events) counts[e.severity]++;
   fill($("ch-sev"), ...SEV.map((s) => {
-    const t = el("div", { class: "sev" + (counts[s] ? "" : " zero"), role: "button", tabindex: 0, "aria-pressed": String(changes.min === s && s !== "info"),
+    const t = el("button", { type: "button", class: "sev" + (counts[s] ? "" : " zero"), "aria-pressed": String(changes.min === s && s !== "info"),
+      title: s === "info" ? "Show every event" : `Show ${s} and worse`,
       onclick: () => { changes.min = changes.min === s ? "info" : s; store.set("chMin", changes.min); loadChanges(); } },
       el("b", {}, fmt(counts[s])), el("span", {}, s));
     t.style.setProperty("--c", SEV_COLOR[s]); return t;
@@ -1108,6 +1179,7 @@ async function pulse() {
     if (!prev) return;
     if (p.graph !== prev.graph) {
       flash();
+      window.dispatchEvent(new CustomEvent("rg:graph"));
       if (state.atlas) {
         const diff = await loadAtlas(true);
         if (diff && (diff.added.length || diff.removed.length || diff.edgesAdded || diff.edgesRemoved)) {
@@ -1121,6 +1193,7 @@ async function pulse() {
     if (p.event && p.event !== prev.event) {
       const fresh = await api("changes", { after: prev.event || 0, limit: 50, snapshots: 0 }).catch(() => null);
       if (fresh && fresh.events.length) {
+        window.dispatchEvent(new CustomEvent("rg:events", { detail: fresh.events }));
         const worst = fresh.events.reduce((w, e) => (SEV.indexOf(e.severity) < SEV.indexOf(w.severity) ? e : w));
         for (const e of fresh.events.slice(0, 6).reverse()) feedPush(e.severity === "info" ? "muted" : "", e.title);
         if (SEV.indexOf(worst.severity) <= 2) toast(`${worst.severity.toUpperCase()}: ${worst.title}${fresh.events.length > 1 ? ` (+${fresh.events.length - 1} more)` : ""}`, worst.severity === "medium");
@@ -1146,28 +1219,52 @@ setInterval(pulse, 5000);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") pulse(); });
 
 // ---------- keys ----------
+function toggleHelp(on) {
+  const open = on === undefined ? $("help").hidden : on;
+  $("help").hidden = !open;
+  if (open) { sheets.last = document.activeElement; $("help-close").focus(); }
+}
+$("help-btn").addEventListener("click", () => toggleHelp(true));
+$("help").addEventListener("click", (ev) => { if (ev.target === $("help")) toggleHelp(false); });
+// j/k walk the Changes list; Enter takes the event's first action; s toggles its watch star.
+function moveEvent(step) {
+  const list = [...document.querySelectorAll("#ch-list .ev")];
+  if (!list.length) return;
+  const at = list.findIndex((x) => x.classList.contains("cur"));
+  const next = list[Math.max(0, Math.min(list.length - 1, at < 0 ? 0 : at + step))];
+  list.forEach((x) => x.classList.toggle("cur", x === next));
+  next.scrollIntoView({ block: "nearest" });
+}
 document.addEventListener("keydown", (ev) => {
   const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
   if (ev.key === "/" && !typing) { ev.preventDefault(); q.focus(); q.select(); return; }
-  if (ev.key === "Escape") { if (!results.hidden) results.hidden = true; else closeInspector(); return; }
+  if (ev.key === "Escape") { if (!$("help").hidden) toggleHelp(false); else if (!results.hidden) results.hidden = true; else closeInspector(); return; }
   if (typing || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+  if (ev.key === "?") { ev.preventDefault(); toggleHelp(); return; }
+  if (state.view === "changes") {
+    const cur = document.querySelector("#ch-list .ev.cur");
+    if (ev.key === "j" || ev.key === "ArrowDown") { ev.preventDefault(); moveEvent(1); return; }
+    if (ev.key === "k" || ev.key === "ArrowUp") { ev.preventDefault(); moveEvent(-1); return; }
+    if (ev.key === "Enter" && cur) { const b = cur.querySelector(".act button:not(.st)"); if (b) { ev.preventDefault(); b.click(); } return; }
+    if (ev.key === "s" && cur) { const b = cur.querySelector(".act button.st"); if (b) b.click(); return; }
+  }
   const g = views[state.view];
   if (ev.key === "f" && g) g.fit();
   if (ev.key === " " && state.view === "atlas") { ev.preventDefault(); toggleFreeze(); }
   if (ev.key === "+" || ev.key === "=") g && g.zoomBy(1.3);
   if (ev.key === "-") g && g.zoomBy(1 / 1.3);
-  const n = Number(ev.key); if (n >= 1 && n <= 6) show(["changes", "atlas", "overview", "paths", "impact", "network"][n - 1]);
+  const n = Number(ev.key); if (n >= 1 && n <= VIEW_ORDER.length) show(VIEW_ORDER[n - 1]);
 });
 
 // ---------- start ----------
-(async () => {
+// After every script has run (hub.js adds views), so the first show() finds them.
+window.addEventListener("DOMContentLoaded", async () => {
   await loadScopes();
-  let landing = (location.hash || "").slice(1);
-  if (!landing) {
+  if (parseHash().view) openHash();
+  else {
     await updateBadge();
-    landing = $("badge").hidden ? "atlas" : "changes";
+    show(startView(!$("badge").hidden));
   }
-  show(landing);
   pulse();
   if (state.view !== "network") loadNetwork(false).then(() => {}); // warm the map for the feed and tiles
-})();
+});
