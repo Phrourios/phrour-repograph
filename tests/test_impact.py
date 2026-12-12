@@ -238,3 +238,52 @@ def test_impact_dataclass_defaults() -> None:
     impact = Impact(repo="demo")
     assert impact.as_dict()["changed_files"] == []
     assert impact.highlighted == []
+
+
+def test_stale_index_becomes_a_blocker_and_a_medium_risk(graph: Graph, repo: Path) -> None:
+    from datetime import datetime, timezone
+
+    from phrour_repograph.impact import analyze
+
+    graph.conn.execute("UPDATE files SET indexed_at = '2026-01-01T00:00:00Z' WHERE path = 'auth.py'")
+    graph.conn.commit()
+    now = datetime(2026, 12, 12, tzinfo=timezone.utc)
+    impact = analyze(graph, identity(repo), ["auth.py"], now=now)
+    kinds = [b["kind"] for b in impact.blockers]
+    assert "stale-index" in kinds
+    assert impact.risk["level"] == "medium"
+    assert impact.risk["counts"]["stale_files"] >= 1
+    assert "older than 30 days" in impact.risk["reason"]
+    fresh = analyze(graph, identity(repo), ["api.py"], now=datetime(2026, 1, 2, tzinfo=timezone.utc))
+    assert not [b for b in fresh.blockers if b["kind"] == "stale-index"]
+
+
+def test_security_node_reached_through_an_inferred_edge_is_a_high_blocker(graph: Graph, repo: Path) -> None:
+    from phrour_repograph.impact import analyze
+
+    key = identity(repo)
+    login = graph.query(repo=key, path="auth.py", kind="function")[0]["key"]
+    # The rule lives in its own file: a rule inside the changed file is part of the change, not a reach.
+    rule = Node(kind="rule", key=f"rule:{key}:no-plaintext", name="No plaintext tokens", repo=key,
+                path="policies/demo.yml")
+    graph.upsert_node(rule)
+    graph.upsert_edge(Edge(src=rule.key, dst=login, kind="detects",
+                           provenance="inferred", confidence=0.6, path="policies/demo.yml"))
+    graph.conn.commit()
+    impact = analyze(graph, identity(repo), ["auth.py"], depth=2)
+    assert impact.risk["level"] == "high"
+    blockers = [b for b in impact.blockers if b["kind"] == "inferred-path"]
+    assert blockers and blockers[0]["severity"] == "high" and "rule" in blockers[0]["text"]
+    assert impact.risk["counts"]["inferred_edges"] >= 1
+    assert impact.as_dict()["risk"]["level"] == "high"
+
+
+def test_inferred_edge_without_a_security_node_is_medium_risk(graph: Graph, repo: Path) -> None:
+    from phrour_repograph.impact import analyze
+
+    updated = graph.conn.execute("UPDATE edges SET provenance='inferred', confidence=0.5 WHERE kind='imports'").rowcount
+    graph.conn.commit()
+    assert updated, "no imports edge in the fixture graph"
+    impact = analyze(graph, identity(repo), ["auth.py"])
+    assert not [b for b in impact.blockers if b["kind"] == "inferred-path"]
+    assert impact.risk["level"] in ("medium", "high")

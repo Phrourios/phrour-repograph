@@ -1,0 +1,93 @@
+# Photophore and PhrourRepograph bridge
+
+Status: contract 1.0, added 2026-12-12. The same file is in both repositories
+(`photophore/docs/integrations/repograph.md` and
+`phrour-repograph/docs/photophore-bridge.md`). Change it in both in one pair
+of commits, or not at all.
+
+Photophore is the hub. Repograph plugs in as an integration. The two meet only
+in files: Photophore never imports Repograph code, and Repograph never imports
+Photophore code.
+
+## Direction 1: Repograph to Photophore (read only)
+
+The Photophore integration `app/integrations/repograph.py` opens Repograph's
+store read only (`sqlite3` URI `mode=ro`):
+
+- `graph.db`: node counts by kind, edge count, and `vulnerability` nodes (key
+  and name).
+- `observations.db`: the newest `runs` row and its `observations`. A target is
+  up when any port is `open` or `closed`.
+
+From these it raises hub events under the keyless sensor `integ-repograph`:
+
+| Kind | Severity | When |
+|---|---|---|
+| `asset.down` | low | A ping-map target stopped answering since the last sync |
+| `asset.down` | info | It answers again |
+| `asset.unlisted` | low | The Photophore scanner found a host the ping map does not list |
+| `vuln.match` | medium | A new `vulnerability` node appeared in the graph |
+
+## Direction 2: Photophore to Repograph (the observed inventory)
+
+Each sync writes `observed-inventory.json` (default
+`data/integrations/observed-inventory.json` in the Photophore data folder).
+The output is deterministic: sorted, no wall clock, and the same hub state
+gives the same bytes.
+
+```json
+{
+  "schema": "photophore.observed-inventory",
+  "schema_version": "1.0",
+  "generator": {"name": "photophore", "version": "0.1.0"},
+  "site": "home",
+  "observed_at": "2026-12-12T16:32:59Z",
+  "provenance": "observed",
+  "hosts": [
+    {
+      "address": "192.168.1.20",
+      "mac": "bc:24:11:00:00:01",
+      "vendor": "Proxmox Server Solutions GmbH",
+      "ports": [
+        {"port": 22, "protocol": "tcp", "service": "ssh", "product": "OpenSSH",
+         "version": "9.6p1", "ai_service": false},
+        {"port": 9090, "protocol": "tcp", "service": "http", "product": "llama-swap",
+         "version": "v257", "ai_service": true}
+      ]
+    }
+  ]
+}
+```
+
+Field rules:
+
+- `observed_at`: the time of the scanner's latest discovery run, ISO 8601
+  UTC, or null when no scan has run.
+- `address`: IPv4 text. `mac` and `vendor` can be empty strings.
+- `product` and `version` come from nmap banners or from Photophore's AI
+  service checks. They are remote text: a reader must treat them as data,
+  never as markup, paths or commands, and cap them before display (Photophore
+  caps each at 120 characters).
+- `ai_service` is true when a Photophore AI check identified the service; then
+  `product` is the check name (`llama-swap`, `ollama`, `open-webui`, `vllm`,
+  `lm-studio`, `llama.cpp-server`, `comfyui`, `openai-compatible`).
+
+Repograph import (`phrour-repograph --db DB import-observed FILE`) maps it to
+the graph:
+
+| Inventory | Node key | Kind | Notes |
+|---|---|---|---|
+| host | `host:observed:<address>` | `host` | attrs: mac, vendor, observed_at |
+| port | `port:observed:<address>:<port>/tcp` | `port` | edge `host --exposes--> port` |
+| AI service or named product | `service:observed:<address>:<port>` | `service` | edge `port --runs--> service`; attrs product, version, ai_service |
+
+Every edge from an import has `provenance = "observed"` and confidence 1.0
+for host and port, 0.8 for service (banners can lie). A re-import replaces
+all `*:observed:*` nodes and their edges, so a host that left the network
+leaves the graph. An import never opens a network connection.
+
+## What the bridge does not do
+
+It does not probe anything, run code, or test a vulnerability. Repograph's own
+`observe` stays its own TCP probe of the operator's named targets; the
+observed inventory adds what the Photophore scanner found beyond that list.

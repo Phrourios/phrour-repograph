@@ -34,6 +34,8 @@ from .model import ONTOLOGY_VERSION, Edge, Node
 #    or removing one file cannot delete the other's edge. path is NOT NULL ('' for
 #    repo-wide inferences). Stores from schema 2 or older are refused with the
 #    rebuild hint: `repograph index` rebuilds the store.
+#    Ontology 0.3 (2026-12-12) adds the `runs` edge kind only. Tables and keys do not
+#    change, so it keeps schema 3 and a 0.2 store opens without a rebuild.
 CURRENT_SCHEMA_VERSION = 3
 
 _REBUILD_HINT = "this index is disposable; delete the file and run: phrour-repograph index ."

@@ -1,4 +1,4 @@
-# Ontology, version 0.1
+# Ontology, version 0.3
 
 The ontology is code. `src/phrour-repograph/model.py` holds the closed sets, and `ONTOLOGY_VERSION`
 in that file is the version. A new kind is a schema change: bump the version, add the kind, add a
@@ -70,6 +70,7 @@ All edges go from `src` to `dst`. The kind names the relationship, and the direc
 | `handles` | The endpoint is answered by the target function: FastAPI and Flask decorators, `do_GET` and friends. Used. |
 | `sits_before` | The source runs ahead of the target's request handling: middleware before a service. Used. |
 | `routes_to` | Traffic on the source endpoint is routed to the target service: Kubernetes Ingress rules. Used. |
+| `runs` | The source port answers with the target service: `import-observed` adds `port --runs--> service` from a Photophore banner or AI check, confidence 0.8. Used. |
 
 ## Security highlight set
 
@@ -82,6 +83,13 @@ an endpoint is where a defect becomes reachable.
 2026-12-11: `dependency` gained Python import nodes, and `vulnerability` and `affects` moved
 from reserved to used, for the ExploitGraph bridge (`docs/exploitgraph-bridge.md`). No kind was
 added, so `ONTOLOGY_VERSION` stays 0.2.
+
+2026-12-12: ontology 0.3 adds the edge kind `runs` for the Photophore bridge
+(`docs/photophore-bridge.md`). `import-observed` writes `host:observed:<address>`,
+`port:observed:<address>:<port>/tcp` and `service:observed:<address>:<port>` nodes, with
+`host --exposes--> port` and `port --runs--> service`. `exposes` already existed and keeps its
+meaning. The store schema (`PRAGMA user_version` 3) does not change. The page title said
+version 0.1 while the code said 0.2; it now says 0.3.
 
 ## Changing the ontology
 

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-ONTOLOGY_VERSION = "0.2"
+ONTOLOGY_VERSION = "0.3"
 
 NODE_KINDS = {
     "repository",
@@ -53,6 +53,7 @@ EDGE_KINDS = {
     "handles",
     "sits_before",
     "routes_to",
+    "runs",
 }
 
 PROVENANCE = {"observed", "inferred"}
