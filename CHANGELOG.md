@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-12
+
+### Fixed
+- The PyPI README carries `mcp-name: io.github.Phrourios/phrour-repograph`, so the MCP
+  Registry can verify package ownership. 0.3.1 failed that check with HTTP 400.
 ## [0.3.1] - 2026-12-12
 
 An independent review of 0.3.0 found six defects; each fix has a test.
