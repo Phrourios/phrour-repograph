@@ -75,12 +75,12 @@
     <circle cx="902" cy="132" r="2.6" fill="#9fb4b8"/>
     <circle cx="838" cy="150" r="2.6" fill="#9fb4b8"/>
 
-    <g class="mono" font-size="11" fill="#6f7c80">
+    <g class="mono" font-size="12" fill="#6f7c80">
       <text x="1194" y="88">entry</text>
       <text x="772" y="230">rule</text>
       <text x="1024" y="258">vuln</text>
     </g>
-    <g class="mono" font-size="10" fill="#6f7c80" opacity="0.8">
+    <g class="mono" font-size="11" fill="#6f7c80" opacity="0.8">
       <text x="1114" y="172">hop 1</text>
       <text x="1010" y="66" transform="rotate(-18 1010 66)">600 edges</text>
     </g>
@@ -106,14 +106,14 @@
   </g>
 
   <text class="sans" x="128" y="132" font-size="50" font-weight="700" letter-spacing="-0.6" fill="#e6ecec">PhrourRepograph</text>
-  <text class="sans" x="130" y="166" font-size="19" fill="#a7b4b8">A live code graph for security work.</text>
-  <text class="sans" x="130" y="192" font-size="14.5" fill="#6f7c80">Index a repository. See what a change reaches. Keep every fact local.</text>
+  <text class="sans" x="130" y="166" font-size="20" fill="#a7b4b8">A live code graph for security work.</text>
+  <text class="sans" x="130" y="192" font-size="15" fill="#6f7c80">Index a repository. See what a change reaches. Keep every fact local.</text>
 
   <g transform="translate(130,222)">
     <circle cx="4" cy="4" r="4" fill="#4fd6cf"/>
-    <text class="sans" x="16" y="9" font-size="14.5" fill="#a7b4b8">Part of the <tspan fill="#4fd6cf">Photophore</tspan> ecosystem, safe local operations.</text>
+    <text class="sans" x="16" y="9" font-size="15" fill="#a7b4b8">Part of the <tspan fill="#4fd6cf">Photophore</tspan> ecosystem, safe local operations.</text>
   </g>
 
-  <text class="mono" x="56" y="314" font-size="12" fill="#6f7c80">local only / no telemetry / SEF 1.0</text>
-  <text class="mono" x="1224" y="314" text-anchor="end" font-size="12" fill="#6f7c80">0.2.0 / github.com/Phrourios/phrour-repograph</text>
+  <text class="mono" x="56" y="314" font-size="13.5" fill="#6f7c80">local only / no telemetry / SEF 1.0</text>
+  <text class="mono" x="1224" y="314" text-anchor="end" font-size="13.5" fill="#6f7c80">0.2.0 / github.com/Phrourios/phrour-repograph</text>
 </svg>
