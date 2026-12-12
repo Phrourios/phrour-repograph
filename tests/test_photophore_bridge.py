@@ -490,3 +490,69 @@ def test_import_opens_no_socket(tmp_path, monkeypatch):
     code, out, err = run(["--db", str(db), "import-observed", str(write(tmp_path, inventory(two_hosts())))])
     assert code == 0, err
     assert "imported 2 host(s)" in out
+
+
+def test_observed_applies_a_pending_wal(tmp_path):
+    """A WAL holding the newest rows must be read, never hidden by immutable=1."""
+    import shutil
+
+    db = tmp_path / "graph.db"
+    graph = Graph(db)
+    import_observed(graph, write(tmp_path, inventory(two_hosts())))
+    copy = tmp_path / "copy"
+    copy.mkdir()
+    shutil.copy2(db, copy / "graph.db")
+    shutil.copy2(db.with_name(db.name + "-wal"), copy / "graph.db-wal")
+    graph.close()
+    assert (copy / "graph.db-wal").stat().st_size > 0
+
+    code, out, err = run(["--db", str(copy / "graph.db"), "observed", "--json"])
+    assert code == 0, err
+    assert json.loads(out)["hosts"] == 2
+
+
+def test_import_observed_reports_a_history_schema_error(tmp_path):
+    import sqlite3
+
+    db = tmp_path / "graph.db"
+    Graph(db).close()
+    history = sqlite3.connect(tmp_path / "history.db")
+    history.execute("PRAGMA user_version=99")
+    history.commit()
+    history.close()
+
+    code, out, err = run(["--db", str(db), "import-observed", str(write(tmp_path, inventory(two_hosts())))])
+    assert code == 2
+    assert "Traceback" not in err
+    assert len(err.strip().splitlines()) == 1
+
+
+def test_observed_counts_match_the_rows(tmp_path):
+    db = tmp_path / "graph.db"
+    graph = Graph(db)
+    import_observed(graph, write(tmp_path, inventory(two_hosts())))
+    graph.upsert_node(Node(kind="port", key="port:observed:orphan:1/tcp", name="orphan", repo="observed"))
+    graph.close()
+
+    code, out, err = run(["--db", str(db), "observed", "--json"])
+    assert code == 0, err
+    data = json.loads(out)
+    assert data["ports"] == sum(len(row["ports"]) for row in data["rows"])
+    assert data["services"] == sum(len(row["services"]) for row in data["rows"])
+
+
+def test_gone_host_uses_its_key_address_when_attrs_are_unreadable(tmp_path):
+    db = tmp_path / "graph.db"
+    graph = Graph(db)
+    import_observed(graph, write(tmp_path, inventory(two_hosts())))
+    graph.conn.execute(
+        "UPDATE nodes SET attrs='{}', name='oldhost' WHERE key='host:observed:192.168.1.20'"
+    )
+    graph.conn.commit()
+    graph.close()
+
+    code, out, err = run(
+        ["--db", str(db), "observed", "--file", str(write(tmp_path, inventory(one_ai_host()), "next.json")), "--json"]
+    )
+    assert code == 0, err
+    assert json.loads(out)["drift"]["gone_hosts"] == ["192.168.1.20", "192.168.1.30"]
