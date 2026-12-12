@@ -3,6 +3,18 @@
 `phrour-repograph serve-ui` (or `up`) serves one page on loopback. It reads the stores and never
 writes them. Publish it to other devices with `tailscale serve`, not by binding another address.
 
+## Showcase
+
+![Impact for one changed file](../assets/screenshots/impact.png)
+
+*Impact: one changed file, 661 affected nodes, 247 tests to run, and a medium risk with its reason
+(495 inferred edges on the path, one blocker).*
+
+![Network: the probe ping map and the Photophore inventory](../assets/screenshots/network.png)
+
+*Network: our probe ping map, and below it the Photophore observed inventory with its host, ports
+and AI services, kept separate on purpose.*
+
 ## Two ways to use it
 
 The first visit asks how you want to work. Change it later in the menu (the dots at the top
