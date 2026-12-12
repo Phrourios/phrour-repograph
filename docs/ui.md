@@ -87,6 +87,15 @@ The service worker (`/sw.js`) is network first:
 - A 500 from a broken deployment is shown as an error; only 502, 503 and 504 fall back to the
   saved copy, because those mean the server is unreachable.
 
+## On a phone
+
+The bottom rail is fixed to the screen edge (`position: fixed; inset: auto 0 0 0`) and its
+height includes `env(safe-area-inset-bottom)`, so its colour runs to the rounded edge and the
+labels stay above the home indicator. The page height is `100dvh` (the full screen, not the
+layout viewport that stops above the indicator), and the root background is the app's ground
+colour, so no strip can show the browser's default. Content is padded under the rail. The same
+layout applies to landscape phones (a short viewport), with the left and right insets.
+
 ## Keyboard
 
 `/` search, `Ctrl+K` palette, `1` to `8` views, `j`/`k`/`Enter`/`s` in Changes, `f` fit, `+`/`-`
