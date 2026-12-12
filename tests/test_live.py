@@ -327,3 +327,17 @@ def test_ui_impact_highlights_the_endpoint(ui):
     data = json.loads(_get(base + "/api/impact?repo=demo&files=auth.py")[2])
     kinds = {node["kind"] for node in data["highlighted"]}
     assert "endpoint" in kinds
+
+
+def test_host_status_keeps_shared_addresses_apart_and_sorts_numerically():
+    rows = [
+        {"target": "10.0.0.200", "name": "workstation", "node": None, "address": "10.0.0.200", "port": 9090, "state": "open", "latency_ms": 1.0, "detail": None},
+        {"target": "10.0.0.200", "name": "llama-swap", "node": None, "address": "10.0.0.200", "port": 9090, "state": "open", "latency_ms": 1.0, "detail": None},
+        {"target": "10.0.0.20", "name": "tindall", "node": None, "address": "10.0.0.20", "port": 22, "state": "filtered", "latency_ms": None, "detail": "timeout"},
+        {"target": "10.0.0.3", "name": "x", "node": None, "address": "10.0.0.3", "port": 80, "state": "closed", "latency_ms": 1.0, "detail": "refused"},
+    ]
+    hosts = observe.host_status(rows)
+    assert [(h["target"], h["name"]) for h in hosts] == [
+        ("10.0.0.3", "x"), ("10.0.0.20", "tindall"), ("10.0.0.200", "llama-swap"), ("10.0.0.200", "workstation"),
+    ]
+    assert [h["status"] for h in hosts] == ["up", "no-answer", "up", "up"]

@@ -234,11 +234,19 @@ async function loadNetwork() {
   try {
     const d = await api("map");
     const run = d.live.run;
+    const tally = {};
+    d.live.hosts.forEach((h) => { tally[h.status] = (tally[h.status] || 0) + 1; });
+    const ports = d.live.hosts.flatMap((h) => h.ports);
+    const openPorts = ports.filter((p) => p.state === "open").length;
     document.getElementById("net-run").textContent = run
-      ? `Last observe run #${run.id}: ${run.finished} UTC, ${run.targets} target(s). TCP connect only; refused = host up.`
+      ? `Run #${run.id} at ${run.finished}: ${tally.up || 0} up, ${tally["no-answer"] || 0} no answer` +
+        (tally.denied ? `, ${tally.denied} denied` : "") +
+        ` of ${d.live.hosts.length} host(s); ${openPorts}/${ports.length} ports open. TCP connect only; refused = host up.`
       : "No observe run yet. Configure [observe] and run: phrour-repograph observe";
     const hosts = document.getElementById("hosts");
-    hosts.replaceChildren(...d.live.hosts.map((h) => el("div", { class: "host" },
+    const order = { "no-answer": 0, denied: 1, unknown: 2, up: 3 };
+    const sorted = [...d.live.hosts].sort((a, b) => (order[a.status] ?? 2) - (order[b.status] ?? 2));
+    hosts.replaceChildren(...sorted.map((h) => el("div", { class: "host" },
       el("div", { class: "h" }, el("span", { class: "dot " + h.status, title: h.status }), h.name || h.target),
       el("div", { class: "mono muted" }, h.address + (h.node ? " · " + h.node : "")),
       el("div", { class: "ports" }, ...h.ports.map((p) => el("span", { class: "port " + p.state, title: p.detail || p.state },

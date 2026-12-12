@@ -273,7 +273,7 @@ class ObservationStore:
             return {"run": None, "observations": []}
         rows = self.conn.execute(
             "SELECT target, name, node, address, port, protocol, state, latency_ms, detail, observed_at"
-            " FROM observations WHERE run_id=? ORDER BY target, port",
+            " FROM observations WHERE run_id=? ORDER BY target, name, port",
             (run["id"],),
         ).fetchall()
         return {"run": dict(run), "observations": [dict(row) for row in rows]}
@@ -335,17 +335,30 @@ def run(config: ObserveConfig, store: ObservationStore, graph=None, *, prober=pr
     return {"run_id": run_id, "started": started, "targets": len(targets), "probes": len(rows), "states": counts}
 
 
+def _sort_key(text: str):
+    try:
+        ip = ipaddress.ip_address(text)
+        return (0, ip.version, int(ip), text)
+    except ValueError:
+        return (1, 0, 0, text)
+
+
 def host_status(observations: list[dict]) -> list[dict]:
-    """Fold port rows into one row per target: up when any port answered (open or refused)."""
-    hosts: dict[str, dict] = {}
+    """Fold port rows into one row per (target, name): up when any port answered (open or refused).
+
+    Two inventory names on one address stay two rows. Rows sort by numeric address, then name.
+    """
+    hosts: dict[tuple[str, str], dict] = {}
     for row in observations:
+        ident = (row["target"], row.get("name") or "")
         entry = hosts.setdefault(
-            row["target"],
+            ident,
             {"target": row["target"], "name": row.get("name"), "node": row.get("node"),
              "address": row.get("address"), "ports": [], "status": "unknown"},
         )
         entry["ports"].append({k: row[k] for k in ("port", "state", "latency_ms", "detail")})
     for entry in hosts.values():
+        entry["ports"].sort(key=lambda port: port["port"])
         states = {port["state"] for port in entry["ports"]}
         if states & {"open", "closed"}:
             entry["status"] = "up"
@@ -353,4 +366,4 @@ def host_status(observations: list[dict]) -> list[dict]:
             entry["status"] = "denied"
         elif "filtered" in states:
             entry["status"] = "no-answer"
-    return [hosts[key] for key in sorted(hosts)]
+    return [hosts[key] for key in sorted(hosts, key=lambda k: (_sort_key(k[0]), k[1]))]

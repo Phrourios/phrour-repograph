@@ -11,7 +11,7 @@ code, .key, .mono { font-family: var(--mono); font-size: 0.86em; }
 .brand { font-weight: 600; letter-spacing: 0.02em; }
 .mark { color: var(--teal); font-family: var(--mono); }
 .meta { color: var(--muted); font-size: 0.82rem; font-family: var(--mono); }
-.tabs { display: flex; gap: 0.25rem; padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--rule); overflow-x: auto; position: sticky; top: 0; background: var(--ground); z-index: 2; }
+.tabs { display: flex; gap: 0.25rem; padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--rule); overflow-x: auto; scrollbar-width: none; position: sticky; top: 0; background: var(--ground); z-index: 2; }
 .tabs button { background: none; border: 1px solid transparent; color: var(--muted); padding: 0.45rem 0.8rem; border-radius: 6px; font: inherit; cursor: pointer; white-space: nowrap; }
 .tabs button.on { color: var(--ink); border-color: var(--rule); background: var(--panel); }
 main { padding: 1rem; max-width: 1400px; margin: 0 auto; }
