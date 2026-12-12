@@ -5,6 +5,18 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added (0.5.0, `up`: one command from install to a live UI)
+- `up PATH [PATH...]` picks a store (`--db`, else the per-user data dir: XDG on Linux,
+  Application Support on macOS, LOCALAPPDATA on Windows), indexes each path (a folder with
+  child git repositories is indexed as a workspace), records a history baseline, then runs a
+  watcher, a record loop (`--record-every`, default 60 s), observe on its own schedule (`--observe-every`, default 300 s, at least 30 s) and the UI in one process. The UI
+  binds 127.0.0.1 on port 8765 or the next free port; a non-loopback `--host` prints a
+  warning. Embed runs only with the `vectors` extra; observe runs only with `[observe]`
+  targets. Ctrl-C or SIGTERM exits 0 with the writer lock free.
+- `up --once` stops after the baseline (CI). `up --print-service` prints a systemd user unit
+  and installs nothing.
+- Measured on omarchy, 2026-12-12: a copy of the CyberGraph repository (120 files, 1,109
+  nodes) goes from an empty store to a served first page in 0.67 to 0.73 s (4 runs).
 ### Added (UI hub, 2026-12-12)
 - Brief, the new home view: a verdict sentence, an exposure radar (each package by its distance to
   an entry point, a sector per repository, advisories ringed, new events ripple), cards, next
