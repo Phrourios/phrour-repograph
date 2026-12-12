@@ -815,10 +815,17 @@ async function runImpact() {
       el("span", { class: "kd", fg: kindOf(n.kind).color }, n.kind), el("span", { class: "nm", title: n.key }, n.name || n.key), el("span", { class: "dp" }, n.depth ?? ""));
     const tile = (n, l, c) => { const t = el("div", { class: "tile" }, el("div", { class: "n" }, fmt(n)), el("div", { class: "l" }, l)); t.style.setProperty("--accent", c); return t; };
     const hi = d.highlighted || d.affected.filter((n) => n.security);
+    const risk = d.risk || {};
     fill(out, 
+      risk.level ? el("div", { class: "risk " + risk.level, role: "status" },
+        el("span", { class: "dot" }), el("div", {},
+          el("b", {}, `Risk: ${risk.level}`), el("span", { class: "muted small" }, " — " + (risk.reason || "")),
+          risk.counts ? el("p", { class: "muted small" }, `${risk.counts.blockers || 0} blocker(s) · ${risk.counts.inferred_edges || 0} inferred edge(s) · ${risk.counts.stale_files || 0} file(s) older than ${d.stale_days || 30} days`) : null)) : null,
       el("div", { class: "impact-sum" }, tile(d.changed_nodes.length, "changed", "#e6ecec"), tile(d.affected.length, "affected", "#6ea8ff"),
         tile(hi.length, "security", "#ff9f6b"), tile(d.tests.length, "tests to run", "#5fd38d")),
       el("div", { class: "list-block" },
+        d.blockers && d.blockers.length ? [el("h2", {}, `Before you change this · ${d.blockers.length}`),
+          ...d.blockers.map((b) => el("div", { class: "blocker " + (b.severity || "medium") }, el("b", {}, b.kind === "stale-index" ? "Stale" : "Inferred path"), el("span", {}, b.text)))] : null,
         d.unknowns.length ? [el("h2", {}, "Unknowns"), ...d.unknowns.map((u) => el("div", { class: "unknown" }, u))] : null,
         hi.length ? [el("h2", {}, "Security nodes in reach"), ...hi.map(row)] : null,
         el("h2", {}, `Affected · ${fmt(d.affected.length)}`), ...d.affected.slice(0, 300).map(row),

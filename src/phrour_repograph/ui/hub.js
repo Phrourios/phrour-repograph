@@ -404,6 +404,7 @@ function renderReview(d) {
   const testFiles = new Map();
   for (const t of r.tests) testFiles.set(t.path, (testFiles.get(t.path) || 0) + 1);
   const pytest = "pytest " + [...testFiles.keys()].slice(0, 30).join(" ");
+  const risk = r.risk || {};
   fill($("rv-out"),
     el("div", { class: "verdict " + tone }, el("span", { class: "dot" }), el("div", {}, el("b", {}, verdict),
       el("span", { class: "muted small mono" }, `${r.base_sha.slice(0, 10)}..${r.head_sha.slice(0, 10)} · ${(r.ms / 1000).toFixed(1)} s${r.cached ? " · base from cache" : ""}`))),
@@ -414,6 +415,10 @@ function renderReview(d) {
       el("button", { type: "button", class: "primary", onclick: async () => { await navigator.clipboard.writeText(d.markdown); toast("PR comment copied as Markdown.", true); } }, "Copy PR comment"),
       el("button", { type: "button", class: "tool", onclick: () => runReview(true) }, "Run again"),
       testFiles.size ? el("button", { type: "button", class: "tool", onclick: async () => { await navigator.clipboard.writeText(pytest); toast("pytest command copied.", true); } }, "Copy pytest command") : null),
+    risk.level ? el("div", { class: "risk " + risk.level, role: "status" }, el("span", { class: "dot" }),
+      el("div", {}, el("b", {}, `Risk: ${risk.level}`), el("span", { class: "muted small" }, " — " + (risk.reason || "")))) : null,
+    r.blockers && r.blockers.length ? [el("h2", {}, `Before you merge · ${r.blockers.length}`),
+      el("ul", { class: "rv-list small" }, r.blockers.map((b) => el("li", {}, b.text)))] : null,
     el("h2", {}, "Events"),
     el("ol", { class: "events" }, r.events.map((e) => el("li", { class: "ev", css: { "--c": SEV_COLOR[e.severity] } },
       el("span", { class: "sev-dot" }), el("div", {}, el("div", { class: "tt" }, e.title), el("div", { class: "muted small" }, `${e.severity} · ${e.type}`))))),

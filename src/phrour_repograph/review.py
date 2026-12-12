@@ -52,6 +52,8 @@ class Review:
     security: list[dict] = field(default_factory=list)
     tests: list[dict] = field(default_factory=list)
     unknowns: list[str] = field(default_factory=list)
+    blockers: list[dict] = field(default_factory=list)
+    risk: dict = field(default_factory=dict)
     ms: int = 0
     cached: bool = False
 
@@ -67,6 +69,7 @@ class Review:
             "worst": self.worst, "changed_files": self.changed_files, "events": self.events,
             "counts": self.counts, "affected": self.affected, "security": self.security,
             "tests": self.tests, "unknowns": self.unknowns, "ms": self.ms, "cached": self.cached,
+            "blockers": self.blockers, "risk": self.risk,
         }
 
 
@@ -250,6 +253,16 @@ def _blast(review: Review, head_graph: Graph, base_graph: Graph, depth: int) -> 
         for test in impact.tests:
             tests.setdefault(test.get("key") or test.get("test", ""), test)
         review.unknowns.extend(u for u in impact.unknowns if "no indexed nodes" not in u)
+        review.blockers.extend(b for b in impact.blockers if b not in review.blockers)
+        if impact.risk:
+            rank = {"high": 0, "medium": 1, "low": 2}
+            if not review.risk or rank[impact.risk["level"]] < rank[review.risk["level"]]:
+                review.risk = impact.risk
+            else:
+                review.risk = {**review.risk, "counts": {
+                    **review.risk.get("counts", {}),
+                    "blockers": review.risk.get("counts", {}).get("blockers", 0) + impact.risk["counts"]["blockers"],
+                }}
     review.affected = len(seen)
     review.security = sorted(
         ({"key": n["key"], "kind": n.get("kind"), "name": n.get("name"), "path": n.get("path")}
@@ -298,6 +311,16 @@ def to_markdown(review: Review) -> str:
                  f"in the blast radius, {len(review.tests)} test(s) reach the change. {span}, {review.ms} ms"
                  f"{' (base from cache)' if review.cached else ''}.")
     lines.append("")
+    level = (review.risk or {}).get("level")
+    if review.blockers or level in ("high", "medium"):
+        lines.append(f"**Before you merge** (risk: {_md(level or 'medium')}): "
+                     f"{_md((review.risk or {}).get('reason') or '')}")
+        lines.append("")
+        for blocker in review.blockers[:8]:
+            lines.append(f"- {_md(blocker['text'])}")
+        if len(review.blockers) > 8:
+            lines.append(f"- and {len(review.blockers) - 8} more")
+        lines.append("")
     ranked = [e for e in review.events if e["severity"] != "info"]
     if ranked:
         lines += ["| Severity | What changed |", "|---|---|"]
@@ -341,4 +364,7 @@ def fails(review: Review, threshold: str | None) -> bool:
         return False
     if threshold not in SEVERITIES:
         raise ValueError(f"unknown severity {threshold!r}; use one of {', '.join(SEVERITIES)}")
+    level = (review.risk or {}).get("level")
+    if level in SEVERITY_RANK and SEVERITY_RANK[level] <= SEVERITY_RANK[threshold]:
+        return True
     return any(SEVERITY_RANK[e["severity"]] <= SEVERITY_RANK[threshold] for e in review.events)
