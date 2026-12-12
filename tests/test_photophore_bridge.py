@@ -1,0 +1,278 @@
+"""The Photophore bridge: import-observed (contract docs/photophore-bridge.md, 1.0)."""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+from pathlib import Path
+
+import pytest
+
+from phrour_repograph.cli import main
+from phrour_repograph.graph import Graph
+from phrour_repograph.model import EDGE_KINDS, ONTOLOGY_VERSION, Edge, Node
+from phrour_repograph.photophore_bridge import TEXT_CAP, ObservedError, import_observed
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture(autouse=True)
+def _no_operator_config(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+
+
+def inventory(host_list: list[dict], **overrides) -> dict:
+    document = {
+        "schema": "photophore.observed-inventory",
+        "schema_version": "1.0",
+        "generator": {"name": "photophore", "version": "0.1.0"},
+        "site": "home",
+        "observed_at": "2026-12-12T16:32:59Z",
+        "provenance": "observed",
+        "hosts": host_list,
+    }
+    document.update(overrides)
+    return document
+
+
+def two_hosts() -> list[dict]:
+    return [
+        {
+            "address": "192.168.1.20",
+            "mac": "bc:24:11:00:00:01",
+            "vendor": "Proxmox Server Solutions GmbH",
+            "ports": [
+                {"port": 22, "protocol": "tcp", "service": "ssh", "product": "OpenSSH",
+                 "version": "9.6p1", "ai_service": False},
+                {"port": 9090, "protocol": "tcp", "service": "http", "product": "llama-swap",
+                 "version": "v257", "ai_service": True},
+                {"port": 8080, "protocol": "tcp", "service": "http", "product": "",
+                 "version": "", "ai_service": False},
+            ],
+        },
+        {"address": "192.168.1.30", "mac": "", "vendor": "", "ports": []},
+    ]
+
+
+def write(tmp_path: Path, document: dict, name: str = "observed-inventory.json") -> Path:
+    path = tmp_path / name
+    path.write_text(json.dumps(document), encoding="utf-8")
+    return path
+
+
+def run(argv: list[str]) -> tuple[int, str, str]:
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = main(argv)
+    return code, out.getvalue(), err.getvalue()
+
+
+def edge(graph: Graph, src: str, dst: str, kind: str) -> dict | None:
+    row = graph.conn.execute(
+        "SELECT provenance, confidence FROM edges WHERE src=? AND dst=? AND kind=?", (src, dst, kind)
+    ).fetchone()
+    return None if row is None else {"provenance": row[0], "confidence": row[1]}
+
+
+def observed_rows(graph: Graph) -> tuple[list, list]:
+    nodes = graph.conn.execute(
+        "SELECT key, kind, name, repo, path, line, attrs FROM nodes WHERE key GLOB '*:observed:*' ORDER BY key"
+    ).fetchall()
+    edges = graph.conn.execute(
+        "SELECT src, dst, kind, provenance, confidence, path, line, attrs FROM edges "
+        "WHERE src GLOB '*:observed:*' OR dst GLOB '*:observed:*' ORDER BY src, dst, kind"
+    ).fetchall()
+    return [tuple(r) for r in nodes], [tuple(r) for r in edges]
+
+
+def test_ontology_has_runs_and_exposes():
+    assert ONTOLOGY_VERSION == "0.3"
+    assert {"runs", "exposes"} <= EDGE_KINDS
+    assert Edge(src="port:observed:a", dst="service:observed:a", kind="runs").kind == "runs"
+    ontology = (ROOT / "docs" / "ontology.md").read_text(encoding="utf-8")
+    assert "| `runs` |" in ontology
+    assert "# Ontology, version 0.3" in ontology
+
+
+def test_contract_copy_is_present():
+    text = (ROOT / "docs" / "photophore-bridge.md").read_text(encoding="utf-8")
+    assert text.startswith("# Photophore and PhrourRepograph bridge\n")
+    assert "import-observed FILE" in text
+
+
+def test_valid_import(tmp_path):
+    graph = Graph(tmp_path / "graph.db")
+    summary = import_observed(graph, write(tmp_path, inventory(two_hosts())))
+    assert (summary["hosts"], summary["ports"], summary["services"]) == (2, 3, 2)
+    assert summary["skipped"] == []
+
+    host = graph.get("host:observed:192.168.1.20")
+    assert host["kind"] == "host"
+    attrs = host["attrs"] if isinstance(host["attrs"], dict) else json.loads(host["attrs"])
+    assert attrs["mac"] == "bc:24:11:00:00:01"
+    assert attrs["vendor"] == "Proxmox Server Solutions GmbH"
+    assert attrs["observed_at"] == "2026-12-12T16:32:59Z"
+    assert graph.get("port:observed:192.168.1.20:22/tcp")["kind"] == "port"
+    service = graph.get("service:observed:192.168.1.20:9090")
+    assert service["kind"] == "service"
+    sattrs = service["attrs"] if isinstance(service["attrs"], dict) else json.loads(service["attrs"])
+    assert (sattrs["product"], sattrs["version"], sattrs["ai_service"]) == ("llama-swap", "v257", True)
+    # A port with no product and no AI check gets no service node.
+    assert graph.get("service:observed:192.168.1.20:8080") is None
+    assert graph.get("host:observed:192.168.1.30") is not None
+
+    assert edge(graph, "host:observed:192.168.1.20", "port:observed:192.168.1.20:22/tcp", "exposes") == {
+        "provenance": "observed",
+        "confidence": 1.0,
+    }
+    assert edge(graph, "port:observed:192.168.1.20:22/tcp", "service:observed:192.168.1.20:22", "runs") == {
+        "provenance": "observed",
+        "confidence": 0.8,
+    }
+    graph.close()
+
+
+def test_reimport_removes_a_host_and_keeps_other_nodes(tmp_path):
+    graph = Graph(tmp_path / "graph.db")
+    # An indexed node outside the observed keys must survive a re-import.
+    graph.upsert_node(Node(kind="host", key="host:demo:web", name="web", repo="demo", path="compose.yml"))
+    graph.conn.commit()
+    import_observed(graph, write(tmp_path, inventory(two_hosts())))
+    smaller = two_hosts()[1:]
+    summary = import_observed(graph, write(tmp_path, inventory(smaller), "second.json"))
+    assert summary["removed_nodes"] == 7
+    assert graph.get("host:observed:192.168.1.20") is None
+    assert graph.get("port:observed:192.168.1.20:22/tcp") is None
+    assert graph.get("service:observed:192.168.1.20:9090") is None
+    assert graph.get("host:observed:192.168.1.30") is not None
+    assert graph.get("host:demo:web") is not None
+    _, edges = observed_rows(graph)
+    assert edges == []
+    graph.close()
+
+
+def test_idempotent_reimport_gives_the_same_graph(tmp_path):
+    graph = Graph(tmp_path / "graph.db")
+    source = write(tmp_path, inventory(two_hosts()))
+    import_observed(graph, source)
+    first = observed_rows(graph)
+    export_first = json.dumps(graph.export(), sort_keys=True, default=str)
+    import_observed(graph, source)
+    assert observed_rows(graph) == first
+    assert json.dumps(graph.export(), sort_keys=True, default=str) == export_first
+    graph.close()
+
+    # Input order does not change the result.
+    other = Graph(tmp_path / "other.db")
+    hosts = two_hosts()
+    hosts.reverse()
+    hosts[1]["ports"].reverse()
+    import_observed(other, write(tmp_path, inventory(hosts), "reordered.json"))
+    assert observed_rows(other) == first
+    other.close()
+
+
+@pytest.mark.parametrize(
+    "overrides, needle",
+    [
+        ({"schema": "photophore.other"}, "schema is 'photophore.other'"),
+        ({"schema_version": "2.0"}, "schema_version is '2.0'"),
+        ({"schema_version": 1.0}, "schema_version is '1.0'"),
+        ({"hosts": "nope"}, "no 'hosts' list"),
+    ],
+)
+def test_wrong_schema_is_refused(tmp_path, overrides, needle):
+    db = tmp_path / "graph.db"
+    graph = Graph(db)
+    with pytest.raises(ObservedError) as caught:
+        import_observed(graph, write(tmp_path, inventory(two_hosts(), **overrides)))
+    graph.close()
+    if overrides.get("schema_version") == 1.0:
+        assert "this tool reads '1.0' only" in str(caught.value)
+    else:
+        assert needle in str(caught.value)
+
+    code, out, err = run(["--db", str(db), "import-observed", str(tmp_path / "observed-inventory.json")])
+    assert code == 2
+    assert "refused" in err or "no 'hosts' list" in err
+    graph = Graph(db)
+    assert observed_rows(graph) == ([], [])
+    graph.close()
+
+
+def test_not_json_and_missing_schema_are_refused(tmp_path):
+    graph = Graph(tmp_path / "graph.db")
+    bad = tmp_path / "bad.json"
+    bad.write_text("{not json", encoding="utf-8")
+    with pytest.raises(ObservedError, match="not JSON"):
+        import_observed(graph, bad)
+    listed = tmp_path / "list.json"
+    listed.write_text("[]", encoding="utf-8")
+    with pytest.raises(ObservedError, match="not an object"):
+        import_observed(graph, listed)
+    graph.close()
+
+
+def test_hostile_and_oversized_strings_are_capped(tmp_path):
+    hostile = "../../etc/passwd'; DROP TABLE nodes; --\x1b[31m" + "A" * 5000
+    hosts = [
+        {
+            "address": "10.1.2.3",
+            "mac": "m" * 500,
+            "vendor": hostile,
+            "ports": [
+                {"port": 443, "protocol": "tcp", "service": "s" * 500, "product": hostile,
+                 "version": "v" * 10000, "ai_service": False},
+                {"port": True, "protocol": "tcp", "product": "x"},
+                {"port": 70000, "protocol": "tcp", "product": "x"},
+                {"port": 53, "protocol": "udp", "product": "dnsmasq"},
+                "junk",
+            ],
+        },
+        {"address": "10.1.2.3/../../x", "ports": []},
+        {"address": "fe80::1", "ports": []},
+        {"address": 12345, "ports": []},
+    ]
+    db = tmp_path / "graph.db"
+    graph = Graph(db)
+    summary = import_observed(graph, write(tmp_path, inventory(hosts, site=hostile)))
+    assert (summary["hosts"], summary["ports"], summary["services"]) == (1, 1, 1)
+    assert len(summary["skipped"]) == 7
+
+    service = graph.get("service:observed:10.1.2.3:443")
+    attrs = service["attrs"] if isinstance(service["attrs"], dict) else json.loads(service["attrs"])
+    assert len(attrs["product"]) == TEXT_CAP
+    assert len(attrs["version"]) == TEXT_CAP
+    assert len(attrs["site"]) == TEXT_CAP
+    assert len(attrs["service"]) <= TEXT_CAP
+    assert len(service["name"]) == TEXT_CAP
+    host = graph.get("host:observed:10.1.2.3")
+    hattrs = host["attrs"] if isinstance(host["attrs"], dict) else json.loads(host["attrs"])
+    assert len(hattrs["vendor"]) == TEXT_CAP
+    assert len(hattrs["mac"]) <= TEXT_CAP
+    # The text is data: it is stored as given (capped) and the tables are intact.
+    assert attrs["product"].startswith("../../etc/passwd'; DROP TABLE nodes")
+    assert graph.conn.execute("SELECT count(*) FROM nodes").fetchone()[0] == 3
+    # No path was built from the text.
+    assert sorted(p.name for p in tmp_path.iterdir() if p.is_file() and not p.name.startswith("graph.db")) == [
+        "observed-inventory.json"
+    ]
+    graph.close()
+
+    # The CLI never prints the raw escape byte.
+    code, out, err = run(["--db", str(db), "import-observed", str(tmp_path / "observed-inventory.json")])
+    assert code == 0
+    assert "\x1b" not in out + err
+
+
+def test_cli_json_and_missing_db(tmp_path):
+    db = tmp_path / "graph.db"
+    source = write(tmp_path, inventory(two_hosts()))
+    code, _, err = run(["--db", str(db), "import-observed", str(source)])
+    assert code == 2 and "no database" in err
+    Graph(db).close()
+    code, out, _ = run(["--db", str(db), "import-observed", str(source), "--json"])
+    assert code == 0
+    summary = json.loads(out)
+    assert (summary["hosts"], summary["ports"], summary["services"], summary["edges"]) == (2, 3, 2, 5)

@@ -34,7 +34,12 @@ SQLite: meta, nodes, edges, files
     +--> MCP  (stdio JSON-RPC, five read-only tools)
     +--> SEF  (impact --record writes one evidence record)
     +--> bridge (reach --json for ExploitGraph, import-findings back; docs/exploitgraph-bridge.md)
+    +--> import-observed (Photophore observed inventory in; docs/photophore-bridge.md)
 ```
+
+2026-12-12: `import-observed` (`photophore_bridge.py`) replaces every `host:observed:*`,
+`port:observed:*` and `service:observed:*` node and their edges in one transaction. It touches
+no indexed file node, so `index` and `prune` leave it alone.
 
 2026-12-11: pass 1 also reads the Python manifests (`pydeps.scan_manifests`). Their digest is
 kept in `meta` as `pydeps:<repo>`; when it changes, every Python file of the repository

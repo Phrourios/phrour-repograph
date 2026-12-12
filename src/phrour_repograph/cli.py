@@ -13,7 +13,7 @@ import sys
 import warnings
 from pathlib import Path
 
-from . import __version__, bridge, cli_history, cli_live
+from . import __version__, bridge, cli_history, cli_live, photophore_bridge
 from .graph import Graph
 from .impact import HIGHLIGHT_KINDS, analyze, changed_files_from_git, is_security_highlight
 from .index import canonical_path, index_repository, index_workspace, iter_files, repo_identity, sha256_file
@@ -176,6 +176,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_mcp.add_argument("--json", action="store_true")
 
     bridge.add_commands(sub)
+    photophore_bridge.add_commands(sub)
     cli_live.register(sub)
     cli_history.register(sub)
     return parser
@@ -840,6 +841,7 @@ COMMANDS = {
     "export": _cmd_export,
     "mcp": _cmd_mcp,
     **bridge.COMMANDS,
+    **photophore_bridge.COMMANDS,
     **cli_live.COMMANDS,
     **cli_history.COMMANDS,
 }

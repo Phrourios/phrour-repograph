@@ -167,6 +167,7 @@ phrour-repograph --db .phrour-repograph/graph.db uncovered --limit 20
 phrour-repograph --db .phrour-repograph/graph.db lens --json
 phrour-repograph --db .phrour-repograph/graph.db reach --json --out reach.json
 phrour-repograph --db .phrour-repograph/graph.db import-findings exploitgraph-assess.json
+phrour-repograph --db .phrour-repograph/graph.db import-observed observed-inventory.json
 ```
 
 ### Keep the graph current: `watch`
@@ -261,7 +262,7 @@ Nodes are things: `repository`, `file`, `module`, `class`, `function`, `test`, `
 `vulnerability`, `control`, `identity`, `device`, `firmware`. Edges are directed and carry a
 provenance of `observed` or `inferred` plus a confidence: `contains`, `defines`, `imports`,
 `calls`, `references`, `tests`, `exposes`, `depends_on`, `detects`, `documents`, `affects`,
-`owns`. The full list with one line each is in `docs/ontology.md`.
+`owns`, `runs`. The full list with one line each is in `docs/ontology.md`.
 
 ## Edge confidence tiers
 
@@ -296,6 +297,14 @@ The two meet through one file each way (2026-12-11): `reach --json` gives Exploi
 third-party imports and the chains from endpoints and entrypoints to them, and
 `import-findings` reads ExploitGraph's findings back as `vulnerability --affects--> dependency`.
 Contract: [`docs/exploitgraph-bridge.md`](docs/exploitgraph-bridge.md).
+
+## Photophore bridge
+
+Photophore, the network hub, writes `observed-inventory.json` on each sync (2026-12-12).
+`import-observed` reads it as `host --exposes--> port --runs--> service` under
+`*:observed:*` keys. A re-import replaces the previous one, so a host that left the network
+leaves the graph. It opens no network connection. Contract:
+[`docs/photophore-bridge.md`](docs/photophore-bridge.md).
 
 ## No LLM in the query path
 
