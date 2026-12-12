@@ -72,7 +72,8 @@ scope, and, after two letters, matching nodes from the graph.
 The page is a progressive web app. In Chromium, Edge or Android Chrome, use "Install app" in the
 menu (it appears when the browser allows installation) or the browser menu. On iOS Safari, use
 Share, then Add to Home Screen. Installation needs `https` (as `tailscale serve` gives) or
-`localhost`.
+`localhost`. The manifest lists two install screenshots, a wide Brief and a narrow phone view,
+served from `/screenshots/`.
 
 The service worker (`/sw.js`) is network first:
 

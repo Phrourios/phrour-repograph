@@ -93,6 +93,25 @@ def test_installable_app_files_are_served(gitrepo):
         server.server_close()
 
 
+def test_manifest_names_install_screenshots_and_serves_them(gitrepo):
+    _, db = gitrepo
+    server = build_server(db, "127.0.0.1", 0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        manifest = json.loads(_get(base + "/manifest.webmanifest")[2])
+        shots = manifest["screenshots"]
+        assert {shot["form_factor"] for shot in shots} == {"wide", "narrow"}
+        assert {shot["sizes"] for shot in shots} == {"1280x800", "390x844"}
+        for shot in shots:
+            status, headers, body = _get(base + shot["src"])
+            assert status == 200 and headers["Content-Type"].startswith("image/"), shot["src"]
+            assert body[:8] == b"\x89PNG\r\n\x1a\n"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 def test_posture_ranks_packages_by_distance_to_an_entry_point(gitrepo):
     _, db = gitrepo
     before = hashlib.sha256(db.read_bytes()).hexdigest()

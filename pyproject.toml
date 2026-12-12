@@ -46,7 +46,7 @@ Changelog = "https://github.com/Phrourios/phrour-repograph/blob/HEAD/CHANGELOG.m
 where = ["src"]
 
 [tool.setuptools.package-data]
-"phrour_repograph.ui" = ["*.html", "*.js", "*.css", "*.svg", "*.png", "*.webmanifest"]
+"phrour_repograph.ui" = ["*.html", "*.js", "*.css", "*.svg", "*.png", "*.webmanifest", "screenshots/*.png"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

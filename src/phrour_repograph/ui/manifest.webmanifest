@@ -17,6 +17,22 @@
     { "src": "/icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
     { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
   ],
+  "screenshots": [
+    {
+      "src": "/screenshots/brief-wide.png",
+      "sizes": "1280x800",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "The Brief: verdict, exposure radar and next steps"
+    },
+    {
+      "src": "/screenshots/brief-narrow.png",
+      "sizes": "390x844",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "The Brief on a phone"
+    }
+  ],
   "shortcuts": [
     { "name": "Brief", "url": "/#brief", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
     { "name": "Changes", "url": "/#changes", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
