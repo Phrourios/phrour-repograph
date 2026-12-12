@@ -213,3 +213,16 @@ def test_git_routes_refuse_head_and_cross_site_requests(gitrepo):
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_layout_respects_the_ios_safe_areas():
+    """In an installed iOS app the page runs under the status bar and the home indicator."""
+    css = (Path(__file__).resolve().parents[1] / "src/phrour_repograph/ui/app.css").read_text()
+    assert "--sat: env(safe-area-inset-top, 0px)" in css
+    assert "--sab: env(safe-area-inset-bottom, 0px)" in css
+    phone = css.split("@media (max-width: 680px)")[1]
+    assert "--top: calc(52px + var(--sat))" in phone
+    assert "padding: var(--sat) 10px 0" in phone
+    assert "calc(58px + var(--sab))" in phone
+    html = (Path(__file__).resolve().parents[1] / "src/phrour_repograph/ui/index.html").read_text()
+    assert 'apple-mobile-web-app-capable' in html and "viewport-fit=cover" in html
