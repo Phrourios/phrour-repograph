@@ -2,7 +2,7 @@
 <p align="center"><img src="https://raw.githubusercontent.com/Phrourios/phrour-repograph/main/assets/banner.svg" alt="PhrourRepograph: a live code graph for security work. Part of the Photophore ecosystem, safe local operations." width="100%"></p>
 
 <p align="center">
-  <a href="https://pypi.org/project/phrour-repograph/"><img alt="Status: 0.2.0" src="https://img.shields.io/badge/status-0.2.0-4FD6CF"></a>
+  <a href="https://pypi.org/project/phrour-repograph/"><img alt="Status: 0.3.0" src="https://img.shields.io/badge/status-0.3.0-4FD6CF"></a>
   <img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-3776AB">
   <img alt="Telemetry: none" src="https://img.shields.io/badge/telemetry-none-4FD6CF">
   <img alt="License: Proprietary" src="https://img.shields.io/badge/license-Proprietary-6F7C80">
@@ -33,6 +33,10 @@ answer is a SQL query or a graph walk, so it is the same for every reader and ev
 
 <p align="center"><img src="https://raw.githubusercontent.com/Phrourios/phrour-repograph/main/assets/screenshots/impact.png" alt="Impact for one changed file: risk medium with its reason, 661 affected nodes, 247 tests to run." width="100%"></p>
 
+<p align="center"><img src="https://raw.githubusercontent.com/Phrourios/phrour-repograph/main/assets/screenshots/network.png" alt="Network: the probe ping map above, and the Photophore observed inventory below with one host, its ports and AI services." width="100%"></p>
+
+<p align="center"><em>Network: our own probes, and Photophore's observed inventory, clearly separate.</em></p>
+
 ## Quick start
 
 ```bash
@@ -50,7 +54,8 @@ Support` on macOS, `%LOCALAPPDATA%` on Windows); `--db PATH` picks another file.
 
 One page serves every view: Brief, Changes, Atlas, Attack paths, Review, Impact, Network and
 Overview. Run a pull-request review from the page, copy the PR comment or the
-`pytest` command, search with `Ctrl+K`, and switch between Guided and Expert modes. It installs
+`pytest` command, search with `Ctrl+K`, and switch between Guided and Expert modes. Network shows our probe
+map and Photophore's observed inventory side by side. It installs
 as an app (PWA) and keeps the last good answers offline. The server reads the store read-only and
 binds loopback only; publish it with `tailscale serve`. Details: [`docs/ui.md`](docs/ui.md).
 
@@ -86,7 +91,7 @@ path, its trigger and its off switch: [`docs/operations-promise.md`](docs/operat
 
 ## Status and limits
 
-0.2.0, published on PyPI. A clean impact result is not proof of safety: the graph is static and
+0.3.0. A clean impact result is not proof of safety: the graph is static and
 partial, files it cannot index never appear in an answer, and depth bounds the walk. The full
 list is in [`docs/index.md`](docs/index.md).
 

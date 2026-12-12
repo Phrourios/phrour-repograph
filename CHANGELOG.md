@@ -5,6 +5,36 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [0.3.0] - 2026-12-12
+This release includes the 0.2.0 milestone (2026-12-11), which was tagged internally but never
+published, so PyPI moves from 0.1.3 to 0.3.0. Added since 0.2.0: the live security graph UI
+(Brief, Atlas, Impact, Review, PWA), `watch`, `up`, `review`, and the Photophore bridge with drift.
+
+### Added (release day, 2026-12-12)
+- `doctor`: eight read-only checks (Python, store and schema, sidecars, writer lock, disk,
+  observe config, port, optional extras), one line each, exit 0 / 1 (warnings) / 2 (failure).
+- Photophore drift: an import writes `observed.host` (info when a host appeared, low when it
+  left) and `observed.service` (medium when an AI service appeared, low when it went away)
+  events to the Changes feed only when something changed. The read-only `observed` command
+  shows the inventory and the drift the next import would write.
+- The UI shows the Photophore inventory: a Network panel labelled "observed via Photophore"
+  next to the ping map, and a Brief card with counts and freshness.
+- A pull-request workflow runs `review --fail-on high` and uploads the JSON; install-prompt
+  screenshots in the manifest; the README gains a live banner and Brief, Impact and Network
+  showcase images.
+- Accessibility: contrast and keyboard fixes; axe-core serious impacts went from 70 to 0 across
+  48 runs, with a skip link, focus restore and `aria-pressed` state.
+
+### Fixed (release day, 2026-12-12)
+- Windows: repository-relative paths handle 8.3 short names (`paths.relative_path`), fixing
+  review, ignore rules and the Python indexer. The loopback classifier documents Windows'
+  `filtered` answer for a refused connect.
+- Safety review: six findings, including a read-only store with an uncheckpointed WAL or journal
+  now refused instead of read stale, a 32 MiB cap and writer lock on `import-findings`, a 400 for
+  too many query fields, fetch-metadata checks for git routes, and unique review cache temp files.
+- The release build installs the `[dev]` extra, so the SEF validator test can run.
+
 - UI in Safari: `-webkit-backdrop-filter` on every blurred surface, the Attack paths repository
   picker no longer zooms on iOS, and the Help and Menu sheets scroll inside the screen on
   landscape phones.
