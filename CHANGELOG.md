@@ -5,6 +5,23 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added (0.5.0, `review`: the graph comes to the reviewer)
+- `review [BASE..HEAD | BASE...HEAD | BASE]`: exports both commits with `git archive`, indexes
+  them into throwaway stores under one repository key, and ranks the difference with the
+  `record` rules (new endpoint, reach new or escalated, new package, security nodes). Adds the
+  blast radius of the changed files and the tests that reach them, grouped by file with a
+  `pytest` command. Markdown (`--output`) or `--json`; `--fail-on SEVERITY` exits 3 for CI.
+- The head store is the base store plus a re-index of the changed files (the `watch` path);
+  `--full` indexes from scratch and gives the same result (tested). Indexed base commits are
+  cached in `$XDG_CACHE_HOME/phrour-repograph/review`, 8 at most, keyed by commit, repository
+  key, trust rules and version. Homelab, 5 commits: 52 s full, 25 s cold, 2 s cached.
+- Names from the reviewed code are escaped or set in code spans in the Markdown, so a crafted
+  route or function name cannot inject links or HTML into a PR comment (tested).
+- `history.diff_facts`, `fact_row` and `rank_changes`: the diff and ranking `record` uses, now
+  shared with `review`.
+- The export skips symbolic links, as `index` does, so an absolute link cannot stop a review.
+- docs/review.md: what it reports, how it works, GitHub and Forgejo Actions setup.
+
 ### Added (0.4.0, Changes: the reason to come back)
 - `record`: diffs the store against the last recorded state and writes a change log and ranked
   events to `history.db`, a sibling file the deterministic commands never read. Opens

@@ -13,7 +13,7 @@ import sys
 import warnings
 from pathlib import Path
 
-from . import __version__, bridge, cli_history, cli_live
+from . import __version__, bridge, cli_history, cli_live, cli_review
 from .graph import Graph
 from .impact import HIGHLIGHT_KINDS, analyze, changed_files_from_git, is_security_highlight
 from .index import canonical_path, index_repository, index_workspace, iter_files, repo_identity, sha256_file
@@ -178,6 +178,7 @@ def build_parser() -> argparse.ArgumentParser:
     bridge.add_commands(sub)
     cli_live.register(sub)
     cli_history.register(sub)
+    cli_review.register(sub)
     return parser
 
 
@@ -842,6 +843,7 @@ COMMANDS = {
     **bridge.COMMANDS,
     **cli_live.COMMANDS,
     **cli_history.COMMANDS,
+    **cli_review.COMMANDS,
 }
 
 
