@@ -32,6 +32,7 @@ SEVERITY_RANK = {name: rank for rank, name in enumerate(SEVERITIES)}
 # Reach evidence, strongest first (bridge contract 1.0). Unknown levels rank last.
 EVIDENCE = ("endpoint-call", "endpoint-import", "entrypoint-call", "entrypoint-import", "imported", "test-only")
 SECURITY_KINDS = ("rule", "control", "identity", "service")
+PLURAL = {"class": "classes"}
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
@@ -514,7 +515,7 @@ def _code_events(changes, old, new) -> list[dict]:
             plus, minus, mod = counts.get(f"{label}+", 0), counts.get(f"{label}-", 0), counts.get(f"{label}~", 0)
             if plus or minus or mod:
                 bits = [f"+{plus}" if plus else "", f"-{minus}" if minus else "", f"~{mod}" if mod else ""]
-                parts.append(f"{label}s {' '.join(b for b in bits if b)}")
+                parts.append(f"{PLURAL.get(label, label + 's')} {' '.join(b for b in bits if b)}")
         if not parts:
             edges = counts.get("edge+", 0) + counts.get("edge-", 0)
             if not edges:

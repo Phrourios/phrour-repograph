@@ -88,6 +88,8 @@ def test_new_endpoint_and_reach_are_ranked_high(tmp_path: Path, repo: Path):
     types = [e["type"] for e in events]
     assert types[0] in ("endpoint.added", "reach.new")  # newest first, worst first
     assert {"endpoint.added", "reach.new", "dependency.added", "code.changed"} <= set(types)
+    summary_title = next(e["title"] for e in events if e["type"] == "code.changed")
+    assert "functions +" in summary_title and "classs" not in summary_title
     by_type = {e["type"]: e for e in events}
     assert by_type["endpoint.added"]["severity"] == "high"
     assert "POST /admin/login" in by_type["endpoint.added"]["title"]
