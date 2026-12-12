@@ -5,7 +5,7 @@
   <img alt="License: Proprietary" src="https://img.shields.io/badge/license-Proprietary-6F7C80">
   <img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-3776AB">
   <img alt="SEF 1.0" src="https://img.shields.io/badge/SEF-1.0-4FD6CF">
-  <img alt="Status: 0.1.0 release candidate" src="https://img.shields.io/badge/status-0.1.0-4FD6CF">
+  <img alt="Status: 0.2.0" src="https://img.shields.io/badge/status-0.2.0-4FD6CF">
 </p>
 <!-- phrourios:header:end -->
 
@@ -18,7 +18,7 @@ PhrourRepograph indexes a repository into SQLite once, then answers three questi
 graph: what does this change reach, which tests cover it, and which security-relevant node sits
 in the path.
 
-Status: 0.1.0, published on PyPI. The Python, infrastructure, detection rule and document
+Status: 0.2.0, published on PyPI. The Python, infrastructure, detection rule and document
 indexers, the graph store, change impact, test selection, CLI and the dual-era MCP server work.
 The MCP registry listing is pending.
 
@@ -30,7 +30,7 @@ The MCP registry listing is pending.
 | --- | --- |
 | Input | A repository tree |
 | Output | SQLite graph and deterministic query results |
-| Engine | `phrour-repograph` 0.1.0 |
+| Engine | `phrour-repograph` 0.2.0 |
 | License | All rights reserved (Soteria Solutions LLC) |
 <!-- phrourios:glance:end -->
 
