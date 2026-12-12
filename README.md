@@ -81,6 +81,7 @@ path, its trigger and its off switch: [`docs/operations-promise.md`](docs/operat
 | [`docs/review.md`](docs/review.md) | `review` for a pull request, and the CI setup. |
 | [`docs/ui.md`](docs/ui.md) | Every view, the palettes, install, offline, phone layout. |
 | [`docs/platforms.md`](docs/platforms.md) | Windows and macOS: store paths and what differs. |
+| [`docs/doctor.md`](docs/doctor.md) | `doctor`: 8 read-only checks for a store or UI that does not work. |
 | [`docs/index.md`](docs/index.md) | The full list, including the bridges and the operations promise. |
 
 ## Status and limits

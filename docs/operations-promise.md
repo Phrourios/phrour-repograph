@@ -63,4 +63,5 @@ phrour-repograph observe --dry-run            # the probe plan, nothing is probe
 ```
 
 To audit by hand, search the source for `socket`, `urllib`, `httpx`, `requests` and `http.client`;
-the only hit is `socket` in `observe.py`.
+the hits are `socket` in `observe.py` (the opt-in probe dials out) and in `doctor.py` (one
+loopback bind and close for the `--port` check; it never dials out).
