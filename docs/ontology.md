@@ -39,8 +39,8 @@ them so an infra, rule, doc or identity indexer can land without a schema break.
 | `port` | A listening or connected port on a host or service. Used. |
 | `rule` | A Sigma or YARA detection rule. Used. |
 | `technique` | A MITRE ATT&CK technique named by a rule tag, keyed `technique:MITRE:T####`. Used. |
-| `dependency` | A third-party package or module the code depends on. Used. |
-| `vulnerability` | A known flaw, advisory or CVE that affects something in the graph. Reserved. |
+| `dependency` | A third-party package or module the code depends on. Python imports key it `dependency:pypi:<PEP 503 name>`, shared by every repository. Used. |
+| `vulnerability` | A known flaw, advisory or CVE that affects something in the graph. `import-findings` keys it `vulnerability:osv:<id>`. Used. |
 | `control` | A security control, such as a boundary, a check or an auth gate. Reserved. |
 | `identity` | A user, role, service account or token subject. Reserved. |
 | `endpoint` | A network entry point: an HTTP route (`GET /health`), keyed `endpoint:<repo>:<METHOD> <path>`; stdlib handlers and Ingress paths key `*` or `ANY`. Used. |
@@ -57,7 +57,7 @@ All edges go from `src` to `dst`. The kind names the relationship, and the direc
 | --- | --- |
 | `contains` | The source holds the target: a repository holds a file. Used. |
 | `defines` | The source declares the target: a module defines a function, a class defines a method, a file defines a module. Used. |
-| `imports` | The source module imports the target module. Used. |
+| `imports` | The source module imports the target module, or a third-party `dependency` (the mapping tier sets provenance and confidence). Used. |
 | `calls` | The source calls the target. Today it fires for a module-level name visible in the same module. Used. |
 | `references` | The source refers to the target without a resolved call. Python attributes through an import land here as inferred; a Markdown doc links another doc. Used. |
 | `tests` | The source test exercises the target module. Used. |
@@ -65,7 +65,7 @@ All edges go from `src` to `dst`. The kind names the relationship, and the direc
 | `depends_on` | The source needs the target to work, where `imports` is the wrong word, such as an image depending on a base image. Reserved. |
 | `detects` | The source detection rule detects the target technique. Used. |
 | `documents` | The source doc names the target file. Used. |
-| `affects` | The source vulnerability or change affects the target. Reserved. |
+| `affects` | The source vulnerability or change affects the target. `import-findings` adds it from ExploitGraph output. Used. |
 | `owns` | The source identity or process owns the target resource. Reserved. |
 | `handles` | The endpoint is answered by the target function: FastAPI and Flask decorators, `do_GET` and friends. Used. |
 | `sits_before` | The source runs ahead of the target's request handling: middleware before a service. Used. |
@@ -78,6 +78,10 @@ All edges go from `src` to `dst`. The kind names the relationship, and the direc
 from `impact.py`: the same list minus `technique` (a technique is a label, not a target),
 plus a `function` with `attrs.entrypoint`. A change that reaches an `endpoint` highlights:
 an endpoint is where a defect becomes reachable.
+
+2026-12-11: `dependency` gained Python import nodes, and `vulnerability` and `affects` moved
+from reserved to used, for the ExploitGraph bridge (`docs/exploitgraph-bridge.md`). No kind was
+added, so `ONTOLOGY_VERSION` stays 0.2.
 
 ## Changing the ontology
 

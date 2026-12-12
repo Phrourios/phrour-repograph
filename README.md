@@ -165,6 +165,8 @@ phrour-repograph --db .phrour-repograph/graph.db detections T1071.001 --json
 phrour-repograph --db .phrour-repograph/graph.db tests-for file:myrepo:src/auth.py --json
 phrour-repograph --db .phrour-repograph/graph.db uncovered --limit 20
 phrour-repograph --db .phrour-repograph/graph.db lens --json
+phrour-repograph --db .phrour-repograph/graph.db reach --json --out reach.json
+phrour-repograph --db .phrour-repograph/graph.db import-findings exploitgraph-assess.json
 ```
 
 Every command that prints a result takes `--json`. Exit codes: `0` success, `1` a finding the
@@ -257,6 +259,11 @@ PhrourRepograph owns the code and infrastructure graph, change impact and test s
 owns reachability and exploitability of vulnerabilities. PhrourRepograph may carry a `vulnerability`
 node and an `affects` edge because the ontology is shared, but it does not decide whether a flaw
 is exploitable.
+
+The two meet through one file each way (2026-12-11): `reach --json` gives ExploitGraph the
+third-party imports and the chains from endpoints and entrypoints to them, and
+`import-findings` reads ExploitGraph's findings back as `vulnerability --affects--> dependency`.
+Contract: [`docs/exploitgraph-bridge.md`](docs/exploitgraph-bridge.md).
 
 ## No LLM in the query path
 

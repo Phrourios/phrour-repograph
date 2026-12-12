@@ -15,6 +15,9 @@ class Context:
     # Dotted names two or more files claim (parallel src roots). Nothing resolves through
     # them at symbol level: the graph cannot say which file `import x` really loads.
     collisions: set[str] = field(default_factory=set)
+    # Python manifests (pydeps.scan_manifests): declared distributions and console scripts.
+    py_declared: dict[str, dict] = field(default_factory=dict)
+    py_scripts: dict[str, str] = field(default_factory=dict)
 
 
 class ParseError(Exception):

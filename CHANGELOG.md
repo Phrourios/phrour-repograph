@@ -5,6 +5,25 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added (ExploitGraph bridge, 2026-12-11)
+- The Python indexer emits `dependency:pypi:<name>` nodes for third-party top-level imports,
+  with a `module --imports--> dependency` edge and a function-level `references` edge for each
+  use. The import-name to distribution mapping is `observed` only when a manifest in the
+  repository declares the distribution (`pyproject.toml`, `requirements*.txt`, `poetry.lock`,
+  `uv.lock`, `pdm.lock`, `Pipfile.lock`); otherwise it is `inferred` at 0.9, 0.7 or 0.6.
+- `[project.scripts]` targets get `attrs.entrypoint`. A manifest change re-indexes the
+  repository's Python files.
+- `reach --json` writes the reach document (contract 1.0, `docs/exploitgraph-bridge.md`): per
+  package the importers, the uses, and the shortest chains from an endpoint or entrypoint,
+  with provenance and confidence per edge, plus the store and file-set hashes.
+- `import-findings FILE` reads ExploitGraph output into `vulnerability` nodes and `affects`
+  edges; every node and edge names the source file and its sha256.
+- Same-module `calls` edges record `attrs.caller`, the enclosing function.
+
+### Changed
+- `test_python_attribute_through_unknown_alias_emits_nothing`: a use through a third-party
+  alias now lands on the dependency node (inferred, 0.6), still never on a guessed module.
+
 ### Fixed (Strix review of PR #29, round 1)
 - `provenance` prints every store-derived value through `printable()`: a crafted exported
   database can no longer put escape or carriage-return bytes into the `file:` or `run:` lines

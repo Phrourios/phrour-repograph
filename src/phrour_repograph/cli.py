@@ -13,7 +13,7 @@ import sys
 import warnings
 from pathlib import Path
 
-from . import __version__
+from . import __version__, bridge
 from .graph import Graph
 from .impact import HIGHLIGHT_KINDS, analyze, changed_files_from_git, is_security_highlight
 from .index import canonical_path, index_repository, index_workspace, iter_files, repo_identity, sha256_file
@@ -170,6 +170,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_mcp = sub.add_parser("mcp", help="serve the graph over MCP on stdio")
     p_mcp.add_argument("--json", action="store_true")
+
+    bridge.add_commands(sub)
     return parser
 
 
@@ -797,6 +799,7 @@ COMMANDS = {
     "lens": _cmd_lens,
     "export": _cmd_export,
     "mcp": _cmd_mcp,
+    **bridge.COMMANDS,
 }
 
 

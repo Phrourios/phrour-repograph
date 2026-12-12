@@ -1,0 +1,17 @@
+{
+  "services": [
+    {
+      "name": "shop",
+      "exposure": "internet",
+      "packages": [
+        "requests",
+        "flask",
+        "pyyaml",
+        "urllib3"
+      ],
+      "entry_points": [
+        "https://shop.example.test"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+[project]
+name = "shop"
+version = "0.0.1"
+dependencies = ["flask==2.0.0", "requests==2.19.0", "PyYAML>=5"]
+[project.scripts]
+shop-sync = "shop_sync:main"
