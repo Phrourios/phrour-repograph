@@ -930,7 +930,48 @@ async function loadNetwork(live) {
     return { tally, run };
   } catch (e) { toast("Network: " + e.message); return null; }
 }
-loaders.network = () => loadNetwork(false);
+loaders.network = () => { loadNetwork(false); loadObserved(); };
+
+// Photophore's inventory: a second, clearly labelled source beside the ping map. Photophore
+// scans the network; our own observe probes are the only thing the ping map draws.
+async function loadObserved() {
+  const list = $("obs-list"), summary = $("obs-summary");
+  try {
+    const d = await api("observed");
+    const when = d.observed_at && (d.observed_at.newest || d.observed_at.oldest);
+    if (!d.hosts) {
+      summary.textContent = "No Photophore import yet.";
+      fill(list, el("p", { class: "empty" }, "No Photophore inventory in this store. Import one with ",
+        el("code", {}, "phrour-repograph import-observed FILE"), "."));
+      return;
+    }
+    summary.textContent = `${fmt(d.hosts)} ${d.hosts === 1 ? "host" : "hosts"} · ${fmt(d.ports)} ports · ` +
+      `${fmt(d.services)} services · ${fmt(d.ai_services)} AI services` + (when ? ` · updated ${when}` : "");
+    fill(list, ...d.rows.map(observedRow));
+  } catch (e) {
+    summary.textContent = "Inventory unavailable.";
+    fill(list, el("p", { class: "empty" }, e.message));
+  }
+}
+function observedRow(row) {
+  const key = "host:observed:" + row.address;
+  const ports = row.ports || [], services = row.services || [], ai = row.ai_services || [];
+  const aiPorts = new Set(ai.map(Number));
+  return el("div", { class: "host obs-host", role: "button", tabindex: "0", onkeydown: keyActivate, "data-key": key,
+    "aria-label": `${row.address}: ${ports.length} ports, ${services.length} services, ${ai.length} AI services. Open the host node.`,
+    onclick: () => openObserved(key) },
+    el("div", { class: "h" }, el("b", {}, row.address),
+      el("span", { class: "ad" }, `${ports.length} port${ports.length === 1 ? "" : "s"}`)),
+    ports.length ? el("div", { class: "ports" }, ports.map((n) => el("span", {
+      class: "port" + (aiPorts.has(Number(n)) ? " ai" : ""), title: aiPorts.has(Number(n)) ? "AI service" : null }, String(n)))) : null,
+    services.length ? el("div", { class: "svc muted small" }, "Services: " + services.join(", ")) : null,
+    ai.length ? el("div", { class: "svc muted small" }, "AI ports: " + ai.join(", ")) : null);
+}
+async function openObserved(key) {
+  try { await api("node", { key }); }
+  catch { toast("This host has no graph node. Import the inventory first."); return; }
+  openInspector(key, "network");
+}
 function openHost(d) {
   if (!d || !d.host) { if (d && d.role === "port") return; return; }
   const h = d.host;
