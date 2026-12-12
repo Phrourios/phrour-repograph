@@ -20,10 +20,13 @@ from __future__ import annotations
 import hashlib
 import ipaddress
 import json
+import sqlite3
 import sys
+import time
 from pathlib import Path
 
 from .graph import Graph
+from .history import SEVERITY_RANK, HistoryStore, insert_event
 from .model import Edge, Node, printable
 
 SCHEMA = "photophore.observed-inventory"
@@ -193,6 +196,119 @@ def build_observed(document: dict) -> tuple[list[Node], list[Edge], list[dict]]:
     )
 
 
+def _json_attrs(raw) -> dict:
+    """Stored attrs as a dict, never a crash."""
+    if isinstance(raw, dict):
+        return raw
+    try:
+        value = json.loads(raw or "{}")
+    except (TypeError, ValueError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def _attrs_of(node) -> dict:
+    if isinstance(node, dict):
+        return _json_attrs(node.get("attrs"))
+    return dict(node.attrs or {})
+
+
+def _key_of(node) -> str:
+    return node.get("key", "") if isinstance(node, dict) else node.key
+
+
+def _node_address(node) -> str:
+    attrs = _attrs_of(node)
+    address = attrs.get("address")
+    if isinstance(address, str) and address:
+        return address
+    name = node.get("name") if isinstance(node, dict) else node.name
+    if isinstance(name, str) and name:
+        return name
+    return _key_of(node).rsplit(":", 1)[-1]
+
+
+def _service_label(node) -> str:
+    attrs = _attrs_of(node)
+    address = attrs.get("address")
+    port = attrs.get("port")
+    if isinstance(address, str) and address and isinstance(port, int):
+        return f"{address}:{port}"
+    parts = _key_of(node).split(":")
+    if len(parts) >= 4:
+        return f"{parts[2]}:{parts[3]}"
+    return _key_of(node)
+
+
+def existing_observed(conn) -> list[dict]:
+    """The observed nodes currently in the store, as plain dicts. Reads only."""
+    clause, params = _owned_clause()
+    rows = conn.execute(
+        f"SELECT kind, key, name, attrs FROM nodes WHERE {clause} ORDER BY key", params
+    ).fetchall()
+    return [
+        {"kind": row["kind"], "key": row["key"], "name": row["name"], "attrs": _json_attrs(row["attrs"])}
+        for row in rows
+    ]
+
+
+def _host_event(severity: str, verb: str, address: str, observed_at: str | None) -> dict:
+    detail = {"address": address}
+    if observed_at:
+        detail["observed_at"] = observed_at
+    return {"repo": "", "subject": address, "owner": address, "severity": severity,
+            "type": "observed.host", "title": f"{verb}: {printable(address)}", "detail": detail}
+
+
+def _service_event(severity: str, verb: str, node) -> dict:
+    attrs = _attrs_of(node)
+    label = _service_label(node)
+    detail = {"address": str(attrs.get("address") or ""), "port": attrs.get("port")}
+    product = attrs.get("product")
+    if isinstance(product, str) and product:
+        detail["product"] = product[:TEXT_CAP]
+    return {"repo": "", "subject": label, "owner": label, "severity": severity,
+            "type": "observed.service", "title": f"{verb}: {printable(label)}", "detail": detail}
+
+
+def diff_observed(existing: list[dict], incoming: dict) -> dict:
+    """Drift between the observed nodes in the store and the next inventory. Pure, writes nothing.
+
+    `existing` is a list of node dicts (kind, key, name, attrs); `incoming` is an observed
+    inventory document. Returns sorted address and address:port lists, the event count and
+    the event rows that an import would add to history.
+    """
+    nodes, _edges, _skipped = build_observed(incoming)
+    old_hosts = {n["key"]: n for n in existing if n.get("kind") == "host"}
+    new_hosts = {n.key: n for n in nodes if n.kind == "host"}
+    old_ai = {n["key"]: n for n in existing
+              if n.get("kind") == "service" and _attrs_of(n).get("ai_service") is True}
+    new_ai = {n.key: n for n in nodes if n.kind == "service" and n.attrs.get("ai_service") is True}
+
+    new_hosts_out = sorted(_node_address(new_hosts[key]) for key in new_hosts if key not in old_hosts)
+    gone_hosts_out = sorted(_node_address(old_hosts[key]) for key in old_hosts if key not in new_hosts)
+    new_pairs = sorted(((_service_label(node), node) for key, node in new_ai.items() if key not in old_ai),
+                       key=lambda pair: pair[0])
+    gone_pairs = sorted(((_service_label(node), node) for key, node in old_ai.items() if key not in new_ai),
+                        key=lambda pair: pair[0])
+    observed_at = incoming.get("observed_at") if isinstance(incoming.get("observed_at"), str) else None
+
+    events = [_host_event("info", "Host appeared", address, observed_at) for address in new_hosts_out]
+    events += [_host_event("low", "Host left", address, observed_at) for address in gone_hosts_out]
+    events += [_service_event("medium", "AI service appeared", node) for _label, node in new_pairs]
+    events += [_service_event("low", "AI service gone", node) for _label, node in gone_pairs]
+    events.sort(key=lambda event: (SEVERITY_RANK[event["severity"]], event["type"],
+                                   event["subject"], event["title"]))
+    return {
+        "new_hosts": new_hosts_out,
+        "gone_hosts": gone_hosts_out,
+        "new_services": [label for label, _node in new_pairs],
+        "gone_services": [label for label, _node in gone_pairs],
+        "events": len(events),
+        "event_list": events,
+    }
+
+
 def _owned_clause() -> tuple[str, list]:
     """SQL that selects the nodes this import owns, with its parameters."""
     parts = []
@@ -209,17 +325,30 @@ def import_observed(graph: Graph, path: str | Path) -> dict:
     document, digest = _read(source)
     nodes, edges, skipped = build_observed(document)
     clause, params = _owned_clause()
-    with graph.conn:
-        conn = graph.conn
-        owned = f"SELECT key FROM nodes WHERE {clause}"
-        removed_edges = conn.execute(
-            f"DELETE FROM edges WHERE src IN ({owned}) OR dst IN ({owned})", params + params
-        ).rowcount
-        removed_nodes = conn.execute(f"DELETE FROM nodes WHERE {clause}", params).rowcount
-        for node in nodes:
-            graph.upsert_node(node)
-        for edge in edges:
-            graph.upsert_edge(edge)
+    # History lives beside the store, like `record` writes it. Open it before any graph
+    # write so a bad history file aborts the import instead of leaving half a change.
+    history = HistoryStore(graph.path.parent / "history.db")
+    try:
+        existing = existing_observed(graph.conn)
+        drift = diff_observed(existing, document)
+        at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        with graph.conn:
+            conn = graph.conn
+            owned = f"SELECT key FROM nodes WHERE {clause}"
+            removed_edges = conn.execute(
+                f"DELETE FROM edges WHERE src IN ({owned}) OR dst IN ({owned})", params + params
+            ).rowcount
+            removed_nodes = conn.execute(f"DELETE FROM nodes WHERE {clause}", params).rowcount
+            for node in nodes:
+                graph.upsert_node(node)
+            for edge in edges:
+                graph.upsert_edge(edge)
+            # Worst first in the feed: insert the least severe first so the newest id leads.
+            with history.conn:
+                for event in reversed(drift["event_list"]):
+                    insert_event(history.conn, event, at=at)
+    finally:
+        history.close()
     counts = {kind: sum(1 for n in nodes if n.kind == kind) for kind in ("host", "port", "service")}
     return {
         "source": str(source),
@@ -233,6 +362,8 @@ def import_observed(graph: Graph, path: str | Path) -> dict:
         "removed_nodes": removed_nodes,
         "removed_edges": removed_edges,
         "skipped": skipped,
+        "drift": {key: drift[key] for key in
+                  ("new_hosts", "gone_hosts", "new_services", "gone_services", "events")},
     }
 
 
@@ -240,12 +371,17 @@ def import_observed(graph: Graph, path: str | Path) -> dict:
 
 
 def add_commands(sub) -> None:
-    """Register `import-observed` on the main parser's subparsers."""
+    """Register `import-observed` and `observed` on the main parser's subparsers."""
     p_obs = sub.add_parser(
         "import-observed", help="read a Photophore observed inventory into host, port and service nodes"
     )
     p_obs.add_argument("file", help="observed-inventory.json written by Photophore")
     p_obs.add_argument("--json", action="store_true")
+    p_seen = sub.add_parser(
+        "observed", help="show what the graph knows from Photophore imports (read-only)"
+    )
+    p_seen.add_argument("--file", help="also validate an inventory and show the drift the next import would record")
+    p_seen.add_argument("--json", action="store_true")
 
 
 def _cmd_import_observed(args) -> int:
@@ -279,8 +415,130 @@ def _cmd_import_observed(args) -> int:
     )
     for item in summary["skipped"]:
         print(f"skipped {printable(item['entry'])}: {printable(item['reason'])}")
+    drift = summary["drift"]
+    if drift["events"]:
+        print(
+            f"drift: +{len(drift['new_hosts'])} host(s), -{len(drift['gone_hosts'])} host(s), "
+            f"+{len(drift['new_services'])} AI service(s), -{len(drift['gone_services'])} AI service(s); "
+            f"{drift['events']} event(s)"
+        )
     print(f"next: phrour-repograph --db {args.db} query --kind host")
     return 0
 
 
-COMMANDS = {"import-observed": _cmd_import_observed}
+def observed_report(conn) -> dict:
+    """What the store knows from observed imports: counts, observed_at window and per-host rows."""
+    nodes = existing_observed(conn)
+    rows: dict[str, dict] = {}
+    ports = services = 0
+    oldest = newest = None
+
+    def row_for(address: str) -> dict:
+        return rows.setdefault(
+            address,
+            {"address": address, "ports": [], "services": [], "ai_services": [], "observed_at": None},
+        )
+
+    for node in nodes:
+        attrs = _attrs_of(node)
+        address = _node_address(node)
+        if node["kind"] == "host":
+            row = row_for(address)
+            stamp = attrs.get("observed_at")
+            if isinstance(stamp, str) and stamp:
+                row["observed_at"] = stamp
+                oldest = stamp if oldest is None or stamp < oldest else oldest
+                newest = stamp if newest is None or stamp > newest else newest
+        elif node["kind"] == "port":
+            ports += 1
+            number = attrs.get("port")
+            if isinstance(number, int):
+                row_for(address)["ports"].append(number)
+        elif node["kind"] == "service":
+            services += 1
+            row = row_for(address)
+            name = node.get("name")
+            if isinstance(name, str) and name:
+                row["services"].append(name)
+            number = attrs.get("port")
+            if attrs.get("ai_service") is True and isinstance(number, int):
+                row["ai_services"].append(number)
+    out_rows = []
+    for address in sorted(rows):
+        row = rows[address]
+        row["ports"] = sorted(set(row["ports"]))
+        row["services"] = sorted(set(row["services"]))
+        row["ai_services"] = sorted(set(row["ai_services"]))
+        out_rows.append(row)
+    return {
+        "hosts": len(out_rows),
+        "ports": ports,
+        "services": services,
+        "ai_services": sum(len(row["ai_services"]) for row in out_rows),
+        "observed_at": {"oldest": oldest, "newest": newest},
+        "rows": out_rows,
+    }
+
+
+_DRIFT_KEYS = ("new_hosts", "gone_hosts", "new_services", "gone_services", "events")
+
+
+def _cmd_observed(args) -> int:
+    if not Path(args.db).exists():
+        print(f"phrour-repograph: no database at {args.db}", file=sys.stderr)
+        print(f"next: phrour-repograph --db {args.db} init", file=sys.stderr)
+        return 2
+    try:
+        # immutable: no -wal or -shm is created, so a read changes no file or mtime.
+        graph = Graph.open_readonly(args.db, immutable=True)
+    except (OSError, ValueError, RuntimeError, sqlite3.DatabaseError) as exc:
+        print(f"phrour-repograph: cannot read {printable(str(args.db))}: {printable(str(exc))} -",
+              file=sys.stderr)
+        print("next: phrour-repograph --db %s init" % args.db, file=sys.stderr)
+        return 2
+    drift = None
+    try:
+        report = observed_report(graph.conn)
+        if args.file is not None:
+            try:
+                document, _digest = _read(Path(args.file))
+            except (ObservedError, OSError) as exc:
+                print(f"phrour-repograph: {printable(str(exc))}", file=sys.stderr)
+                return 2
+            drift = diff_observed(existing_observed(graph.conn), document)
+    finally:
+        graph.close()
+    if args.json:
+        if drift is not None:
+            report["drift"] = {key: drift[key] for key in _DRIFT_KEYS}
+        print(json.dumps(report, indent=2, sort_keys=True))
+        return 0
+    window = report["observed_at"]
+    when = f"{window['oldest']} to {window['newest']}" if window["oldest"] else "none recorded"
+    print(
+        f"{report['hosts']} host(s), {report['ports']} port(s), {report['services']} service(s), "
+        f"{report['ai_services']} AI service(s); observed_at {when}"
+    )
+    for row in report["rows"]:
+        ports = ", ".join(str(number) for number in row["ports"]) or "-"
+        services = ", ".join(printable(name) for name in row["services"]) or "-"
+        ai = ", ".join(str(number) for number in row["ai_services"]) or "-"
+        print(f"{printable(row['address'])}  ports {ports}  services {services}  ai {ai}")
+    if drift is not None:
+        print(
+            f"drift on import: +{len(drift['new_hosts'])} host(s), -{len(drift['gone_hosts'])} host(s), "
+            f"+{len(drift['new_services'])} AI service(s), -{len(drift['gone_services'])} AI service(s); "
+            f"{drift['events']} event(s)"
+        )
+        for address in drift["new_hosts"]:
+            print(f"  host appeared: {printable(address)}")
+        for address in drift["gone_hosts"]:
+            print(f"  host left: {printable(address)}")
+        for label in drift["new_services"]:
+            print(f"  AI service appeared: {printable(label)}")
+        for label in drift["gone_services"]:
+            print(f"  AI service gone: {printable(label)}")
+    return 0
+
+
+COMMANDS = {"import-observed": _cmd_import_observed, "observed": _cmd_observed}
