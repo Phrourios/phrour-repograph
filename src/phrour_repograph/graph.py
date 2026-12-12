@@ -275,11 +275,18 @@ class Graph:
         self.conn.commit()
 
     @classmethod
-    def open_readonly(cls, path: str | Path, *, verify: bool = True) -> "Graph":
+    def open_readonly(
+        cls, path: str | Path, *, verify: bool = True, immutable: bool | None = None
+    ) -> "Graph":
         """Open an untrusted store: read-only, query-only, schema allowlist checked.
 
         Use this for any database file the user did not just index in this same command:
         exports, downloads, another machine's file.
+
+        `immutable=True` opens the main file only and creates no `-shm` or `-wal` sidecar,
+        so the folder keeps its file list and mtimes. It ignores any sidecar content: the
+        caller must first prove that no `-wal` or `-journal` holds data. `None` (default)
+        keeps the older behaviour and picks immutable automatically on a read-only folder.
         """
         target = Path(path)
         if not target.exists():
@@ -290,7 +297,9 @@ class Graph:
         # so open immutable. That is only safe when no sidecar holds data: immutable ignores the
         # WAL, which would silently show stale rows or "no such table".
         query = "?mode=ro"
-        if not os.access(target.parent, os.W_OK):
+        if immutable is True:
+            query = "?mode=ro&immutable=1"
+        elif immutable is None and not os.access(target.parent, os.W_OK):
             for suffix in ("-wal", "-journal"):
                 side = target.with_name(target.name + suffix)
                 try:
