@@ -50,7 +50,9 @@ STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
           "/icon-192.png": ("icon-192.png", "image/png"),
           "/icon-512.png": ("icon-512.png", "image/png"),
           "/icon-maskable.png": ("icon-maskable.png", "image/png"),
-          "/apple-touch-icon.png": ("apple-touch-icon.png", "image/png")}
+          "/apple-touch-icon.png": ("apple-touch-icon.png", "image/png"),
+          "/screenshots/brief-wide.png": ("screenshots/brief-wide.png", "image/png"),
+          "/screenshots/brief-narrow.png": ("screenshots/brief-narrow.png", "image/png")}
 
 
 class UsageError(ValueError):
