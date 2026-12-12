@@ -14,7 +14,7 @@ import warnings
 from pathlib import Path
 
 from . import __version__, bridge, cli_history, cli_live, cli_review, photophore_bridge
-from .graph import Graph
+from .graph import Graph, UncheckpointedStore
 from .impact import HIGHLIGHT_KINDS, analyze, changed_files_from_git, is_security_highlight
 from .index import canonical_path, index_repository, index_workspace, iter_files, repo_identity, sha256_file
 from .trust import TrustConfig, TrustConfigError, load_trust
@@ -855,7 +855,11 @@ COMMANDS = {
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    return COMMANDS[args.command](args)
+    try:
+        return COMMANDS[args.command](args)
+    except UncheckpointedStore as exc:
+        print(f"phrour-repograph: {exc}", file=sys.stderr)
+        return 4
 
 
 if __name__ == "__main__":

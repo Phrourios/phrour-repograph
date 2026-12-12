@@ -232,3 +232,19 @@ def test_layout_respects_the_ios_safe_areas():
     assert "height: 100dvh" in css
     html = (Path(__file__).resolve().parents[1] / "src/phrour_repograph/ui/index.html").read_text()
     assert 'apple-mobile-web-app-capable' in html and "viewport-fit=cover" in html
+
+
+def test_bad_query_and_missing_fetch_metadata_are_refused(gitrepo):
+    _, db = gitrepo
+    server = build_server(db, "127.0.0.1", 0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        fields = "&".join(f"a{i}=1" for i in range(21))
+        status, _, body = _get(f"{base}/api/stats?{fields}")
+        assert status == 400 and b"too many" in body
+        status, _, _ = _get(f"{base}/api/refs?repo=demo")  # urllib sends no Sec-Fetch-Site
+        assert status == 403
+    finally:
+        server.shutdown()
+        server.server_close()

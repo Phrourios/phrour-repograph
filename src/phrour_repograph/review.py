@@ -184,9 +184,15 @@ def _base_store(root: Path, sha: str, work: Path, name: str, trust: TrustConfig 
     if cached is not None:
         try:
             cache.mkdir(parents=True, exist_ok=True)
-            partial = cached.with_suffix(".tmp")
-            shutil.copyfile(target, partial)
-            partial.replace(cached)  # atomic: a reader never sees half a store
+            # Two reviews of one commit must not write the same partial file.
+            fd, name = tempfile.mkstemp(prefix="base-", suffix=".tmp", dir=cache)
+            os.close(fd)
+            partial = Path(name)
+            try:
+                shutil.copyfile(target, partial)
+                partial.replace(cached)  # atomic: a reader never sees half a store
+            finally:
+                partial.unlink(missing_ok=True)
             for old in sorted(cache.glob("base-*.db"), key=lambda f: f.stat().st_mtime)[:-CACHE_KEEP]:
                 old.unlink(missing_ok=True)
         except OSError:

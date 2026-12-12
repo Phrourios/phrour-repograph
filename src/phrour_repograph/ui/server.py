@@ -759,13 +759,18 @@ def make_handler(app: App, allowed_hosts: set[str]):
             if not parts.path.startswith("/api/"):
                 self._json(HTTPStatus.NOT_FOUND, {"error": "not found"}, head)
                 return
-            params = parse_qs(parts.query, keep_blank_values=False, max_num_fields=20)
+            try:
+                params = parse_qs(parts.query, keep_blank_values=False, max_num_fields=20)
+            except ValueError:
+                self._json(HTTPStatus.BAD_REQUEST, {"error": "too many query fields"}, head)
+                return
             route = parts.path[len("/api/"):]
             if route in GIT_ROUTES:
-                # These run git. A HEAD request, or a request another site made the browser send
-                # (an <img> or a link), must not start work.
+                # These run git. A HEAD request, a request another site made the browser send
+                # (an <img> or a link), and a request with no fetch metadata at all must not
+                # start work. "none" is the user opening the URL from the address bar.
                 site = self.headers.get("Sec-Fetch-Site")
-                if head or (site is not None and site not in ("same-origin", "none")):
+                if head or site not in ("same-origin", "none"):
                     self._json(HTTPStatus.FORBIDDEN, {"error": "same-origin GET only"}, head)
                     return
             try:
