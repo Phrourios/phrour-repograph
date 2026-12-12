@@ -20,6 +20,27 @@ All notable changes to this project are documented here. The format follows
 - `build_reach(store_sha256=...)` lets a caller hash the store once for many repositories
   (history records 19 repositories in 0.7 s instead of 5.8 s).
 
+### Added (0.3.0 M5, watch mode)
+- `watch PATH [PATH...] [--workspace] [--interval S] [--debounce S] [--once]` keeps `graph.db`
+  current. Standard-library stat polling (`os.scandir`, one `lstat` per file), no inotify and
+  no new dependency. Each tick applies the same walk rules as `index`: skip dirs, nested
+  repositories, symlinks, secret names, and the operator ignore rules and trust config. Only
+  files whose stat changed reach `index_repository`, which keeps the SHA-256 skip, the per-file
+  replace and the repository-wide passes. A batch whose file set changes also re-indexes the
+  files that name an added or removed path, module or name part, so a batch leaves `export`
+  byte-identical to a fresh `index --force` (tests/test_watch.py).
+- A burst of changes waits until the tree is quiet for `--debounce` (default 0.3 s, at most
+  10 s) and lands as one batch. stdout gets one JSON line per batch: time, repo, files added,
+  changed and removed, nodes and edges added and removed, milliseconds.
+- One writer per store: `index` and every `watch` batch hold an advisory lock,
+  `graph.db.lock`. A second writer waits and retries. SIGINT and SIGTERM end `watch` with exit
+  0 after the running batch commits.
+- `scripts/bench_watch.py`. Measured on omarchy (12 cores) on 2026-12-12 over the 1,000-file
+  `bench_1k.py` tree at the default 2 s interval: idle CPU 5.7 ms per poll, 0.28% of one core;
+  RSS 39 MB; save-to-graph latency 1.9 s median and 2.3 s max over 10 edits; batch 93 ms median
+  for one edited file. A 1 s interval measured 5.0 ms per poll, 0.50% of one core, and 1.2 s
+  median latency. Adding or deleting one module took about 115 ms.
+
 ### Added (0.3.0 M1b, the visual graph)
 - `serve-ui` redesign. A canvas graph engine (`ui/graph.js`, Barnes-Hut layout, pan, zoom,
   pinch, drag to pin, focus, flowing highlight, spawn and fade on live change) draws five views:

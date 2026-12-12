@@ -223,6 +223,16 @@ def _cmd_index(args) -> int:
     except SystemExit as exit_exc:
         print(f"phrour-repograph: {exit_exc.args[0] if exit_exc.args else ''}", file=sys.stderr)
         return 2
+    from .storelock import writer_lock
+
+    def waiting() -> None:
+        print(f"phrour-repograph: another writer holds {args.db}; waiting", file=sys.stderr, flush=True)
+
+    with writer_lock(args.db, on_wait=waiting):
+        return _index_locked(args, trust)
+
+
+def _index_locked(args, trust: TrustConfig) -> int:
     graph = Graph(args.db)
     try:
         if args.workspace:
@@ -506,8 +516,14 @@ def _open_for_analysis(args, root: Path, name: str, trust: TrustConfig | None = 
             stacklevel=2,
         )
     if args.refresh:
-        graph = Graph(args.db)
-        index_repository(graph, root, trust=trust)
+        from .storelock import writer_lock
+
+        # The same one-writer lock as `index` and `watch`: a refresh is a write.
+        with writer_lock(args.db, on_wait=lambda: print(
+            f"phrour-repograph: waiting for another writer on {args.db}", file=sys.stderr
+        )):
+            graph = Graph(args.db)
+            index_repository(graph, root, trust=trust)
         return graph, False, False
     if not Path(args.db).exists():
         raise SystemExit(_missing_db(args.db))

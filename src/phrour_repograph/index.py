@@ -512,6 +512,70 @@ def repo_identity(root: Path, *, trust_origin: bool = True, origin_filter=None) 
     return _printable(root.name) or "directory"
 
 
+def repo_name(
+    root: Path, *, repo: str | None = None, trust_origin: bool = True, trust: TrustConfig | None = None
+) -> str:
+    """The repository key `index_repository` gives `root`: the one rule, shared with `watch`."""
+    # --repo overrides; otherwise the origin slug, or name+hash for remote-less
+    # checkouts. trust_origin=False is for trees nobody named by hand (workspace
+    # children, submodules): their origin is data inside the indexed tree, so a
+    # repository can otherwise claim any other project's key by shipping a
+    # .gitmodules that points elsewhere, and merge its nodes into that project.
+    # `trust` adds the operator's allowlist: an origin outside it never yields the slug.
+    if repo:
+        return unicodedata.normalize("NFC", repo)
+    if trust_origin:
+        origin_filter = trust.origin_allowed if trust is not None else None
+        identity = repo_identity(root, origin_filter=origin_filter)
+    else:
+        identity = repo_identity(root, trust_origin=False)
+    return unicodedata.normalize("NFC", identity)
+
+
+def _dependents(root: Path, candidates: list[Path], context: Context, previous: set[str], only: set[str]) -> set[str]:
+    """Unchanged files whose index output can change because the file set changed.
+
+    The Python indexer resolves imports against the module map and its set of local name
+    parts, and the docs indexer links only to files that exist. When a batch adds or removes
+    files, a file whose bytes name an added or removed path, module or part re-indexes too,
+    and so does every module inside a package whose module key came or went (relative
+    imports bind the package without naming it). A byte search over-selects; it never
+    misses a name the indexers would resolve.
+    """
+    current = {canonical_path(path.relative_to(root).as_posix()) for path in candidates}
+    gone_or_new = current ^ previous
+    if not gone_or_new:
+        return set()
+    old_dotted = {dotted for item in previous if (dotted := canonical_dotted(item))}
+    new_dotted = {canonical_path(dotted) for dotted in context.module_keys}
+    changed_dotted = old_dotted ^ new_dotted
+    # An import that resolves through a module key names that key's last part; a top-level
+    # import that the local-parts rule decides names the part itself; a doc link names the
+    # file. Parts that stay in use somewhere (a package name) are not a token.
+    old_parts = {part for dotted in old_dotted for part in dotted.split(".")}
+    new_parts = {part for dotted in new_dotted for part in dotted.split(".")}
+    tokens = {item.rsplit("/", 1)[-1] for item in gone_or_new}
+    tokens |= {dotted.rsplit(".", 1)[-1] for dotted in changed_dotted}
+    tokens |= old_parts ^ new_parts
+    needles = [token.encode("utf-8", "surrogateescape") for token in sorted(tokens) if token]
+    selected: set[str] = set()
+    for path in candidates:
+        relative = canonical_path(path.relative_to(root).as_posix())
+        if relative in only:
+            continue
+        dotted = canonical_dotted(relative)
+        if dotted and any(dotted.startswith(name + ".") for name in changed_dotted):
+            selected.add(relative)
+            continue
+        try:
+            data = path.read_bytes()
+        except OSError:
+            continue
+        if any(needle in data for needle in needles):
+            selected.add(relative)
+    return selected
+
+
 def index_repository(
     graph: Graph,
     root: Path,
@@ -521,25 +585,20 @@ def index_repository(
     repo: str | None = None,
     trust_origin: bool = True,
     trust: TrustConfig | None = None,
+    files: list[Path] | None = None,
+    only: set[str] | None = None,
 ) -> Summary:
+    """Index one tree. `files` and `only` serve `watch`; plain callers leave both out.
+
+    `files` is the tree's file list from the caller's own walk, which applied the same
+    ignore rules as `iter_files`. `only` holds the canonical paths the caller saw change:
+    every other file with a record counts as unchanged without a hash. With `files`, a
+    file whose output a changed file set or manifest makes stale re-indexes too.
+    """
     root = root.resolve()
     if not root.is_dir():
         raise NotADirectoryError(f"not a directory: {root}")
-    # --repo overrides; otherwise the origin slug, or name+hash for remote-less
-    # checkouts. trust_origin=False is for trees nobody named by hand (workspace
-    # children, submodules): their origin is data inside the indexed tree, so a
-    # repository can otherwise claim any other project's key by shipping a
-    # .gitmodules that points elsewhere, and merge its nodes into that project.
-    # `trust` adds the operator's allowlist: an origin outside it never yields the slug.
-    if repo:
-        repo = unicodedata.normalize("NFC", repo)
-    else:
-        if trust_origin:
-            origin_filter = trust.origin_allowed if trust is not None else None
-            identity = repo_identity(root, origin_filter=origin_filter)
-        else:
-            identity = repo_identity(root, trust_origin=False)
-        repo = unicodedata.normalize("NFC", identity)
+    repo = repo_name(root, repo=repo, trust_origin=trust_origin, trust=trust)
     summary = Summary(repo=repo)
     stamp = now_iso(now)
     context = Context(repo=repo, root=root)
@@ -550,16 +609,23 @@ def index_repository(
     # Pass 1: file list and module map, before any parsing.
     candidates: list[Path] = []
     ignore_set = trust.ignore_set() if trust is not None else None
-    for path in iter_files(
+    walked = files if files is not None else iter_files(
         root,
         ignore=ignore_set,
         on_ignore=lambda _rel: _bump(summary, "skipped_ignore"),
         on_ignore_dir=lambda _rel: _bump(summary, "skipped_ignore_dirs"),
-    ):
+    )
+    for path in walked:
         if _secret_like(path):
             summary.skipped_secret += 1
             continue
-        if path.stat().st_size > MAX_FILE_BYTES:
+        try:
+            size = path.stat().st_size
+        except FileNotFoundError:
+            if files is None:
+                raise
+            continue  # gone since the caller's walk: the removal pass drops it
+        if size > MAX_FILE_BYTES:
             summary.skipped_large += 1
             continue
         candidates.append(path)
@@ -577,6 +643,13 @@ def index_repository(
     manifests_changed = graph.meta_value(manifest_meta) != manifest_digest
     repo_node = Node(kind="repository", key=repo_key(repo), name=repo, repo=repo, attrs={"root": str(root)})
     graph.upsert_node(repo_node)
+    # For `watch` (a caller-supplied file list), files whose output depends on the changed
+    # file set re-index even when their own bytes did not change.
+    stale_set: set[str] = set()
+    if files is not None:
+        stale_set = _dependents(root, candidates, context, set(previous), only or set())
+        if only is not None:
+            only = set(only) | stale_set
 
     # Pass 2: hash, skip unchanged, index changed.
     # Two distinct files can canonicalise onto one key: on POSIX a literal `a\b.py` sits next to
@@ -599,15 +672,25 @@ def index_repository(
             continue
         first_raw[relative] = raw_relative
         seen.add(relative)
-        size = path.stat().st_size
-        if size > MAX_FILE_BYTES:
-            summary.skipped_large += 1
-            continue
-        digest = sha256_file(path)
         record = previous.get(relative)
-        # A file that failed to parse is retried on the next run, so its warning repeats.
         stale_mapping = manifests_changed and path.suffix == ".py"
-        if record and record["sha256"] == digest and record["indexer"] != "failed" and not force and not stale_mapping:
+        if only is not None and relative not in only and record and not stale_mapping:
+            summary.unchanged += 1
+            continue
+        try:
+            size = path.stat().st_size
+            if size > MAX_FILE_BYTES:
+                summary.skipped_large += 1
+                continue
+            digest = sha256_file(path)
+        except FileNotFoundError:
+            if files is None:
+                raise
+            seen.discard(relative)
+            continue
+        # A file that failed to parse is retried on the next run, so its warning repeats.
+        stale = stale_mapping or relative in stale_set
+        if record and record["sha256"] == digest and record["indexer"] != "failed" and not force and not stale:
             summary.unchanged += 1
             continue
 

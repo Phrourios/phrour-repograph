@@ -1,7 +1,7 @@
-"""CLI commands for the 0.3.0 live layers: serve-ui, observe, embed.
+"""CLI commands for the 0.3.0 live layers: serve-ui, observe, embed, watch.
 
-Kept apart from `cli.py` so the deterministic commands stay easy to audit. None of these
-commands writes `graph.db`.
+Kept apart from `cli.py` so the deterministic commands stay easy to audit. Only `watch` writes
+`graph.db`, and it writes through `index_repository`, the same path as `index`.
 """
 
 from __future__ import annotations
@@ -37,6 +37,29 @@ def register(sub) -> None:
     p_embed.add_argument("--model", help="fastembed model name")
     p_embed.add_argument("--out", help="vector index file (default: next to the graph)")
     p_embed.add_argument("--json", action="store_true")
+
+    from .watch import DEFAULT_DEBOUNCE, DEFAULT_INTERVAL
+
+    p_watch = sub.add_parser("watch", help="keep the graph current while files change (stat polling)")
+    p_watch.add_argument("paths", nargs="+", metavar="PATH", help="repository to watch (repeatable)")
+    p_watch.add_argument(
+        "--workspace", action="store_true",
+        help="watch every child git repository under each PATH as its own repo, as index --workspace",
+    )
+    p_watch.add_argument(
+        "--interval", type=float, default=DEFAULT_INTERVAL,
+        help=f"seconds between idle polls (default {DEFAULT_INTERVAL:g})",
+    )
+    p_watch.add_argument(
+        "--debounce", type=float, default=DEFAULT_DEBOUNCE,
+        help=f"quiet seconds that close a batch of changes (default {DEFAULT_DEBOUNCE:g})",
+    )
+    p_watch.add_argument("--once", action="store_true", help="sync once against the tree and exit")
+    p_watch.add_argument(
+        "--ignore", action="append", default=[], metavar="PATTERN",
+        help="skip paths matching this operator-side pattern (repeatable); see docs/trust-model.md",
+    )
+    p_watch.add_argument("--trust-file", help="extra [trust]/[ignore] TOML layered over the operator config")
 
 
 def _cmd_serve_ui(args) -> int:
@@ -149,4 +172,22 @@ def semantic_search(db: str, text: str, limit: int, vectors: str | None = None) 
         graph.close()
 
 
-COMMANDS = {"serve-ui": _cmd_serve_ui, "observe": _cmd_observe, "embed": _cmd_embed}
+def _cmd_watch(args) -> int:
+    from .trust import TrustConfigError, load_trust
+    from .watch import run_watch
+
+    if args.interval <= 0 or args.debounce < 0:
+        print("phrour-repograph: --interval must be above 0 and --debounce 0 or more", file=sys.stderr)
+        return 2
+    try:
+        trust = load_trust(args.trust_file, list(args.ignore))
+    except TrustConfigError as exc:
+        print(f"phrour-repograph: {exc}", file=sys.stderr)
+        return 2
+    return run_watch(
+        args.db, args.paths, trust=trust, workspace=args.workspace,
+        interval=args.interval, debounce=args.debounce, once=args.once,
+    )
+
+
+COMMANDS = {"serve-ui": _cmd_serve_ui, "observe": _cmd_observe, "embed": _cmd_embed, "watch": _cmd_watch}

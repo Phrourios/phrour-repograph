@@ -169,6 +169,21 @@ phrour-repograph --db .phrour-repograph/graph.db reach --json --out reach.json
 phrour-repograph --db .phrour-repograph/graph.db import-findings exploitgraph-assess.json
 ```
 
+### Keep the graph current: `watch`
+
+```bash
+phrour-repograph --db .phrour-repograph/graph.db watch .
+phrour-repograph --db .phrour-repograph/graph.db watch /home/me/work --workspace --interval 2 --debounce 0.3
+```
+
+`watch` syncs each tree once, then polls file stats (no inotify, no dependency) and re-indexes
+only the files that changed, under the same ignore rules and trust config as `index`. A burst
+of saves, such as a `git checkout`, lands as one batch, and each batch prints one JSON line.
+`--once` syncs and exits. SIGINT or SIGTERM exits 0. `index` and `watch` share a writer lock
+(`graph.db.lock`), so a second writer waits. Over 1,000 Python files at the default 2 s
+interval, an idle `watch` used 0.28% of one core and 39 MB RSS, and a save reached the graph in
+about 2 s (`scripts/bench_watch.py`).
+
 Every command that prints a result takes `--json`. Exit codes: `0` success, `1` a finding the
 caller asked for (no path found, a security node in the impact, an empty lens), `2` a usage
 error. `impact` indexes the target repository before it analyses; pass `--no-index` to analyse
