@@ -146,6 +146,9 @@ def _index_on_top(base_db: Path, tree: Path, db: Path, name: str, trust: TrustCo
     `watch` takes, which tests/test_watch.py holds equal to a full `index --force`."""
     from .watch import scan_tree
 
+    # index_repository resolves the root; walk the same name, or a Windows 8.3 TEMP path
+    # (RUNNER~1) leaves every walked file outside the resolved root (relative_to raises).
+    tree = tree.resolve()
     shutil.copyfile(base_db, db)
     graph = Graph(str(db))
     files = [path for path, _ in scan_tree(tree, trust.ignore_set() if trust else None).values()]

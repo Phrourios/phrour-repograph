@@ -37,6 +37,8 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
+from .paths import relative_path
+
 CONFIG_ENV = "PHROUR_REPOGRAPH_CONFIG"
 XDG_DIR_ENV = "XDG_CONFIG_HOME"
 CONFIG_RELPATH = ("phrour-repograph", "config.toml")
@@ -301,4 +303,4 @@ def merge(base: TrustConfig, extra: TrustConfig | None = None, cli_ignore: list[
 
 def relative_posix(path: Path, root: Path) -> str:
     """Repo-relative POSIX form of a walked path: the only form patterns match."""
-    return PurePosixPath(path.relative_to(root).as_posix()).as_posix()
+    return PurePosixPath(relative_path(path, root).as_posix()).as_posix()
