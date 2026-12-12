@@ -10,6 +10,8 @@ All notable changes to this project are documented here. The format follows
 - A store on a read-only folder opens immutable in `Graph.open_readonly`, so exports and
   `serve-ui` work there instead of failing on SQLite's WAL sidecar.
 - `serve-ui` no longer writes a log line per `/api/pulse` poll; errors are still logged.
+- `impact` and `changed --files` accept an absolute path inside the repository, and Windows paths
+  with backslashes; both are made repo-relative like a node key.
 ### Added (Photophore bridge, 2026-12-12)
 - `import-observed FILE` reads Photophore's `observed-inventory.json` (schema
   `photophore.observed-inventory`, version 1.0; anything else is refused) into

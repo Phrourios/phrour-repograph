@@ -264,3 +264,15 @@ def test_version_flag_exits_zero(capsys) -> None:
         main(["--version"])
     assert excinfo.value.code == 0
     assert "phrour-repograph" in capsys.readouterr().out
+
+
+
+def test_impact_accepts_an_absolute_path_inside_the_repo(db: str, repo: Path, capsys) -> None:
+    """Windows users paste full paths; node keys are repo-relative with forward slashes."""
+    main(["--db", db, "index", str(repo)])
+    capsys.readouterr()
+    code, data = run_json(capsys, ["--db", db, "impact", str(repo), "--files",
+                                   str(repo / "auth.py"), "--json"])
+    assert code == 0
+    affected = {item["key"] for item in data["impact"]["affected"]}
+    assert f"module:{identity(repo)}:api" in affected
