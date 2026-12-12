@@ -31,11 +31,11 @@ Everything below landed in 0.1.x:
 Check: `python3 -m pytest -q` passes offline (123 collected; 1 skips without the validator
 environment variable).
 
-## Merged, not yet released: 0.2.0
+## Release 0.2.0
 
 Everything below is on `main` (PRs #20 to #29, 2026-12-03 to 2026-12-05) and in `CHANGELOG.md`
-under `[Unreleased]`. CI (`ubuntu`, `windows`) and scorecard are green on `main` at `2e9757c`.
-The release waits on the version bump, the tag and the publish workflow.
+under `[0.2.0]`. The version bump landed on 2026-12-11; the `v0.2.0` tag starts the publish
+workflow. (2026-12-11: heading changed from "Merged, not yet released".)
 
 - **Record hardening (M1).** The SEF 1.0 schema ships as vendored files and every
   `impact --record` output is validated offline in the suite.
@@ -52,31 +52,61 @@ The release waits on the version bump, the tag and the publish workflow.
 
 Check: `python3 -m pytest -q` passes offline, and CI is green on `main`.
 
-## Next: 0.3.0: snapshots, watch and the read-only UI
+## Next: 0.3.0: the live security graph
 
-- **Graph snapshots and `compare`.** Record immutable snapshot metadata per index run and add a
-  `compare` command naming added, removed and changed nodes and edges between two snapshots or
-  databases. Deferred from 0.2.0 so diffs run against a settled ontology (operator review,
-  2026-12-03).
-  *Check:* `phrour-repograph compare snap_a.db snap_b.db --json` outputs byte-identical diffs
-  across repeated runs.
-- **Read-only UI (`serve-ui`).** A local, deterministic viewer over one database: blast-radius
-  desk, lens matrix, path workbench. First via `serve-ui` on the Python standard library only
-  (bound to `127.0.0.1`, read-only SQLite URI, zero runtime dependencies), later as a
-  pure-browser viewer once the schema settles. Any standalone UI product name needs a dated
-  trademark check before public use. Concept reviewed 2026-12-03; plan before code.
-  *Check:* `serve-ui` binds only `127.0.0.1`, leaves the database mtime and hash unchanged
-  across every endpoint, and renders identical node coordinates for identical query inputs.
-- **More languages.** Start with one language chosen by real repository need. Core stays
-  `dependencies = []`; introduce an optional `[treesitter]` extra when stdlib parsing cannot
-  hold grammar accuracy without guesswork. The indexer contract does not change.
-  *Check:* the core wheel installs with zero dependencies, and the optional language extra
-  passes the same positive/negative indexer test bar.
-- **Watch mode.** Re-index changed files on filesystem changes, reusing SHA-256 skipping. Strictly
-  last: incremental re-index already runs in 0.28 s for 318 files, so daemon complexity must pay
-  for itself. Ship only if idle and peak usage stay inside the cost budget in `VISION`.
+Set by the operator on 2026-12-11. The users are SOC analysts, maintainers and security
+reviewers. 0.3.0 turns the store into a live, local view: the code graph, the hosts and ports it
+describes with their observed state, a semantic way in, and the advisories ExploitGraph links to
+the code. The deterministic core does not change: `impact`, `paths`, `select-tests` and `export`
+read the same graph with the same answers. Every live or ranked layer sits beside it, in its own
+table or file, and says that it is live or ranked.
+
+Order of work: M1 and M4 in parallel, then M2, M3, M5, M6.
+
+- **M1. Read-only UI (`serve-ui`).** Pulled forward from the old 0.3.0 plan. Standard library
+  HTTP server, bound to `127.0.0.1` only, SQLite opened read-only. Views: graph explorer (search,
+  neighbours, paths), blast-radius desk (`impact` for a file set), lens matrix, network map
+  (hosts, services, ports, with M2 state) and advisory overlay (M4). Published on the tailnet with
+  `tailscale serve`, never on a LAN address. No product name before a dated trademark check.
+  *Check:* the server refuses a non-loopback bind, the database hash and mtime do not change
+  across every endpoint, and the same query returns byte-identical JSON twice.
+- **M2. Observed state (`observe`).** Opt-in liveness checks: TCP connect to the hosts and ports
+  already in the graph, plus an operator allowlist of CIDRs in the operator config (never read
+  from an indexed repository). A built-in deny list (the lab Kali VM at 10.0.0.184 among them)
+  wins over the allowlist. No payloads, no banner grabs, no port sweeps outside the graph: a
+  probe opens and closes one connection. Results go to a separate `observations` table with a
+  timestamp, never into `nodes` or `edges`, so `export` stays byte-stable.
+  *Check:* a test proves a denied address is never connected to, even when allowlisted; a run
+  against a local listener records `open`, a closed port records `closed`, and `export` output
+  is unchanged before and after `observe`.
+- **M3. Semantic side index (`[vectors]` extra).** `embed` writes `.phrour-repograph/vectors.db`
+  from node names, paths, docstrings and doc text. `search --semantic` returns entry nodes with a
+  score and the label `ranked`. The deterministic commands never read this file. The core wheel
+  keeps `dependencies = []`; a stdlib hashing backend works without the extra, and a model
+  backend loads only with it. (VISION amended 2026-12-11.)
+  *Check:* the core wheel installs with zero dependencies; `impact` output is byte-identical with
+  and without `vectors.db`; the hashing backend returns the same ranking twice.
+- **M4. ExploitGraph bridge.** The Python indexer records third-party imports as `dependency`
+  nodes. `reach --json` writes a hashed reach document: for each package, the importing modules
+  and the shortest chain from an endpoint or entry point. ExploitGraph reads it as an optional
+  input and reports "imported by code reachable from endpoint X" or "installed, not imported".
+  `import-findings` brings ExploitGraph results back as `vulnerability` nodes with `affects`
+  edges. Contract: `docs/exploitgraph-bridge.md` in both repositories.
+  *Check:* one end-to-end fixture (a small web app that imports a package with an advisory) runs
+  index, reach, assess and import-findings, and the record names the reach document hash.
+- **M5. Watch mode.** Needed for a live view. Re-index changed files on filesystem events,
+  reusing SHA-256 skipping. Ship only inside the `VISION` cost budget.
   *Check:* a sustained watch benchmark stays inside the `VISION` RSS and latency budget over
   1,000 files.
+- **M6. Graph snapshots and `compare`.** Unchanged from the earlier plan: immutable snapshot
+  metadata per index run and a `compare` command for added, removed and changed nodes and edges.
+  *Check:* `phrour-repograph compare snap_a.db snap_b.db --json` outputs byte-identical diffs
+  across repeated runs.
+- **Later: more languages.** One language chosen by real repository need, behind an optional
+  `[treesitter]` extra, with the same indexer test bar.
+
+Deployment target for testing: omarchy, `serve-ui` as a user service on loopback, published with
+`tailscale serve` (operator decision, 2026-12-11).
 
 ## Open decisions
 
@@ -96,7 +126,7 @@ M5), the first-class `endpoint` node (M4), and read-only `impact` by default (M6
 
 - Execution, sandboxing or dynamic analysis. That is MalCap and the lab.
 - LLM summarisation of results. If it ever exists, it reads the JSON and never sits in the path.
-- A hosted service or a web UI. Tailnet-only pages only, if one is ever built.
+- A hosted service. The 0.3.0 `serve-ui` is local and tailnet-only (2026-12-11).
 - Exploitability scoring. ExploitGraph owns that.
 - Binary or firmware parsing. PatchScope, FirmwareSentinel and MemoryScope own those.
 - Windows or macOS specific indexers.

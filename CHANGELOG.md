@@ -5,6 +5,8 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [0.2.0] - 2026-12-11
 ### Fixed (Strix review of PR #29, round 1)
 - `provenance` prints every store-derived value through `printable()`: a crafted exported
   database can no longer put escape or carriage-return bytes into the `file:` or `run:` lines
