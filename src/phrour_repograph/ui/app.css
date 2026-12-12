@@ -11,7 +11,9 @@
   --shadow: 0 12px 40px rgba(0, 0, 0, 0.45), 0 1px 0 rgba(255, 255, 255, 0.03) inset;
 }
 * { box-sizing: border-box; }
-html, body { height: 100%; }
+/* In a standalone iOS app, 100% follows a layout viewport that stops above the home
+   indicator; dvh is the full screen, so the rail sits on the real bottom edge. */
+html, body { height: 100%; height: 100dvh; }
 body {
   margin: 0; background: var(--ground); color: var(--ink); font: 14px/1.45 var(--sans);
   display: grid; grid-template-columns: var(--rail) 1fr; grid-template-rows: var(--top) 1fr;

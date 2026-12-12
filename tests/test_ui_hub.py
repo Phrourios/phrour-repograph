@@ -224,5 +224,6 @@ def test_layout_respects_the_ios_safe_areas():
     assert "--top: calc(52px + var(--sat))" in phone
     assert "padding: var(--sat) 10px 0" in phone
     assert "calc(58px + var(--sab))" in phone
+    assert "height: 100dvh" in css
     html = (Path(__file__).resolve().parents[1] / "src/phrour_repograph/ui/index.html").read_text()
     assert 'apple-mobile-web-app-capable' in html and "viewport-fit=cover" in html
