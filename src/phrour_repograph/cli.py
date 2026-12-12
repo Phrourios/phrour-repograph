@@ -7,6 +7,7 @@ failure the caller asked for, 2 a usage error.
 from __future__ import annotations
 
 import argparse
+import os
 import shlex
 import json
 import sys
@@ -42,6 +43,30 @@ def _split_paths(text: str | None) -> list[str]:
     if not text:
         return []
     return [item.strip() for item in text.split(",") if item.strip()]
+
+
+def _repo_relative(files: list[str], root: Path) -> list[str]:
+    """Accept what a person pastes: an absolute path inside the repo, or Windows backslashes.
+
+    Node paths in the graph are repo-relative and use "/". An absolute path outside the repo is
+    kept as given, so the miss stays visible instead of silently matching another file.
+    """
+    out = []
+    for raw in files:
+        candidate = Path(raw)
+        if candidate.is_absolute():
+            try:
+                candidate = candidate.resolve().relative_to(root)
+            except (ValueError, OSError):
+                # Windows compares paths case-insensitively; retry with normalised case.
+                try:
+                    rel = os.path.relpath(os.path.normcase(str(candidate)), os.path.normcase(str(root)))
+                    if not rel.startswith(".."):
+                        candidate = Path(rel)
+                except (ValueError, OSError):
+                    pass
+        out.append(str(candidate).replace("\\", "/"))
+    return out
 
 
 def _confidence(text: str) -> float:
@@ -572,6 +597,7 @@ def _cmd_impact(args) -> int:
     except RuntimeError as exc:
         print(f"phrour-repograph: {exc}", file=sys.stderr)
         return 2
+    files = _repo_relative(files, root)
 
     try:
         graph, _, stale_index = _open_for_analysis(args, root, name, trust=trust)
@@ -627,7 +653,7 @@ def _cmd_select_tests(args) -> int:
         return 4
     try:
         keys = list(args.changed)
-        for path in _split_paths(args.files):
+        for path in _repo_relative(_split_paths(args.files), root):
             keys.extend(node["key"] for node in graph.query(repo=name, path=path, limit=10000))
         if not keys:
             print(
