@@ -1,18 +1,119 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320" role="img" aria-label="PhrourRepograph">
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="340" viewBox="0 0 1280 340" role="img" aria-label="PhrourRepograph: a live code graph for security work. Part of the Photophore ecosystem, safe local operations.">
+  <style>
+    .mono { font-family: "JetBrains Mono", "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .sans { font-family: Inter, "Segoe UI", "Helvetica Neue", Arial, sans-serif; }
+    .pulse-ring { animation: pulse 3.4s ease-out infinite; transform-box: view-box; transform-origin: 932px 176px; }
+    @keyframes pulse {
+      0%   { transform: scale(0.45); opacity: 0.65; }
+      70%  { transform: scale(2.4); opacity: 0; }
+      100% { transform: scale(2.4); opacity: 0; }
+    }
+    .sweep { animation: spin 16s linear infinite; transform-box: view-box; transform-origin: 980px 172px; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .flow { stroke-dasharray: 5 9; animation: flow 5.5s linear infinite; }
+    @keyframes flow { to { stroke-dashoffset: -56; } }
+    .blip { animation: blip 2.8s ease-in-out infinite; }
+    @keyframes blip { 50% { opacity: 0.35; } }
+    @media (prefers-reduced-motion: reduce) {
+      .pulse-ring, .sweep, .flow, .blip { animation: none; }
+    }
+  </style>
+
   <defs>
-    <pattern id="grid" width="64" height="64" patternUnits="userSpaceOnUse">
-      <path d="M64 0 L0 0 L0 64" fill="none" stroke="#243034" stroke-width="1" opacity="0.35"/>
+    <pattern id="grid" width="48" height="48" patternUnits="userSpaceOnUse">
+      <path d="M48 0 L0 0 L0 48" fill="none" stroke="#243034" stroke-width="1" opacity="0.30"/>
     </pattern>
+    <linearGradient id="sweep" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#4fd6cf" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#4fd6cf" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#4fd6cf" stop-opacity="0.15"/>
+      <stop offset="1" stop-color="#4fd6cf" stop-opacity="0.85"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#4fd6cf" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#4fd6cf" stop-opacity="0"/>
+    </radialGradient>
   </defs>
-  <rect width="1280" height="320" fill="#0B1012"/>
-  <rect width="1280" height="320" fill="url(#grid)"/>
-  <line x1="0" y1="48" x2="1280" y2="48" stroke="#243034"/>
-  <line x1="0" y1="264" x2="1280" y2="264" stroke="#243034"/>
-  <text x="56" y="32" fill="#6F7C80" font-family="'JetBrains Mono', 'IBM Plex Mono', monospace" font-size="10" letter-spacing="2.2">PHROURIOS / OPEN SECURITY ENGINEERING</text>
-  <text x="1224" y="32" text-anchor="end" fill="#6F7C80" font-family="'JetBrains Mono', 'IBM Plex Mono', monospace" font-size="10" letter-spacing="2.2">INFRASTRUCTURE</text>
-  <g transform="translate(56,88) scale(0.1015625)"><path d="M0.00,0.00 L327.68,0.00 L327.68,122.88 L122.88,122.88 L122.88,327.68 L0.00,327.68 Z M1024.00,0.00 L696.32,0.00 L696.32,122.88 L901.12,122.88 L901.12,327.68 L1024.00,327.68 Z M0.00,1024.00 L327.68,1024.00 L327.68,901.12 L122.88,901.12 L122.88,696.32 L0.00,696.32 Z M1024.00,1024.00 L696.32,1024.00 L696.32,901.12 L901.12,901.12 L901.12,696.32 L1024.00,696.32 Z" fill="#E6ECEC"/><rect x="337.92" y="337.92" width="348.16" height="348.16" fill="#4FD6CF"/></g>
-  <line x1="192" y1="88" x2="192" y2="232" stroke="#243034"/>
-  <text x="224" y="156" fill="#E6ECEC" font-family="Archivo, Inter, Arial, sans-serif" font-size="54" font-weight="700" letter-spacing="-0.5">PhrourRepograph</text><text x="226" y="198" fill="#A7B4B8" font-family="Inter, Arial, sans-serif" font-size="20">A persistent graph of code and infrastructure, with deterministic queries.</text>
-  <text x="56" y="292" fill="#6F7C80" font-family="'JetBrains Mono', 'IBM Plex Mono', monospace" font-size="10" letter-spacing="2.2">PHROURIOS / SECURITY</text>
-  <text x="1224" y="292" text-anchor="end" fill="#6F7C80" font-family="'JetBrains Mono', 'IBM Plex Mono', monospace" font-size="10" letter-spacing="2.2">github.com/Phrourios/PhrourRepograph</text>
+
+  <rect width="1280" height="340" fill="#0b1012"/>
+  <rect width="1280" height="340" fill="url(#grid)"/>
+  <path d="M0 56 H1280 M0 284 H1280" stroke="#1c272b"/>
+
+  <!-- radar on the right, echoing the Brief view -->
+  <g opacity="0.9">
+    <circle cx="980" cy="172" r="150" fill="none" stroke="#243034"/>
+    <circle cx="980" cy="172" r="104" fill="none" stroke="#243034"/>
+    <circle cx="980" cy="172" r="62" fill="url(#glow)" stroke="#2b3a3f"/>
+    <g class="sweep">
+      <path d="M980 172 L1130 126 A150 150 0 0 1 1130 218 Z" fill="url(#sweep)"/>
+    </g>
+    <g stroke="#33454b" stroke-width="1">
+      <path d="M980 172 L1078 96 M980 172 L1104 214 M980 172 L900 62 M980 172 L846 190 M980 172 L1010 286"/>
+    </g>
+    <g stroke="#1f2c30">
+      <path d="M1018 118 L1070 146 M1042 206 L1096 188 M912 108 L958 150 M888 232 L936 196"/>
+    </g>
+
+    <!-- the highlighted path: an entry point to a rule through inferred and defined edges -->
+    <g stroke="url(#edge)" fill="none" stroke-width="2" stroke-linecap="round">
+      <path d="M1180 92 L1072 128 L980 172"/>
+      <path d="M980 172 L872 232 L790 214"/>
+    </g>
+    <path class="flow" d="M980 172 L902 132 L838 150" stroke="#4fd6cf" stroke-width="1.6" fill="none" opacity="0.8"/>
+    <path d="M980 172 L1016 250" stroke="#ff6b6b" stroke-width="1.4" stroke-dasharray="4 6" fill="none" opacity="0.7"/>
+
+    <circle class="pulse-ring" cx="932" cy="176" r="26" fill="none" stroke="#4fd6cf" stroke-width="1.4"/>
+    <circle cx="980" cy="172" r="7" fill="#4fd6cf"/>
+    <circle class="blip" cx="1072" cy="128" r="4" fill="#f7b83d"/>
+    <circle class="blip" cx="958" cy="150" r="3" fill="#e6ecec" opacity="0.8"/>
+    <circle cx="1180" cy="92" r="3" fill="#e6ecec"/>
+    <circle cx="872" cy="232" r="3.4" fill="#b48cff"/>
+    <circle cx="790" cy="214" r="3.4" fill="#e6ecec"/>
+    <circle cx="1016" cy="250" r="3.4" fill="#ff6b6b"/>
+    <circle cx="902" cy="132" r="2.6" fill="#9fb4b8"/>
+    <circle cx="838" cy="150" r="2.6" fill="#9fb4b8"/>
+
+    <g class="mono" font-size="11" fill="#6f7c80">
+      <text x="1194" y="88">entry</text>
+      <text x="772" y="230">rule</text>
+      <text x="1024" y="258">vuln</text>
+    </g>
+    <g class="mono" font-size="10" fill="#6f7c80" opacity="0.8">
+      <text x="1114" y="172">hop 1</text>
+      <text x="1010" y="66" transform="rotate(-18 1010 66)">600 edges</text>
+    </g>
+  </g>
+
+  <!-- live chip -->
+  <g transform="translate(1146,30)">
+    <rect x="0" y="0" width="78" height="26" rx="13" fill="#0f1619" stroke="#243034"/>
+    <circle class="blip" cx="15" cy="13" r="3.4" fill="#4fd6cf"/>
+    <text class="mono" x="27" y="17.5" font-size="11.5" fill="#a7b4b8">live</text>
+  </g>
+
+  <!-- mark and wordmark -->
+  <g transform="translate(56,88) scale(1.35)">
+    <g stroke="#4fd6cf" stroke-width="1.6" stroke-linecap="round" fill="none" opacity="0.8">
+      <path d="M9 10l7 6M23 9l-7 7M16 16l-5 8M16 16l7 7"/>
+    </g>
+    <circle cx="16" cy="16" r="3.4" fill="#4fd6cf"/>
+    <circle cx="9" cy="10" r="2.2" fill="#9fb4b8"/>
+    <circle cx="23" cy="9" r="2.2" fill="#f7b83d"/>
+    <circle cx="11" cy="24" r="2.2" fill="#b48cff"/>
+    <circle cx="23" cy="23" r="2.2" fill="#ff6b6b"/>
+  </g>
+
+  <text class="sans" x="128" y="132" font-size="50" font-weight="700" letter-spacing="-0.6" fill="#e6ecec">PhrourRepograph</text>
+  <text class="sans" x="130" y="166" font-size="19" fill="#a7b4b8">A live code graph for security work.</text>
+  <text class="sans" x="130" y="192" font-size="14.5" fill="#6f7c80">Index a repository. See what a change reaches. Keep every fact local.</text>
+
+  <g transform="translate(130,222)">
+    <circle cx="4" cy="4" r="4" fill="#4fd6cf"/>
+    <text class="sans" x="16" y="9" font-size="14.5" fill="#a7b4b8">Part of the <tspan fill="#4fd6cf">Photophore</tspan> ecosystem, safe local operations.</text>
+  </g>
+
+  <text class="mono" x="56" y="314" font-size="12" fill="#6f7c80">local only / no telemetry / SEF 1.0</text>
+  <text class="mono" x="1224" y="314" text-anchor="end" font-size="12" fill="#6f7c80">0.2.0 / github.com/Phrourios/phrour-repograph</text>
 </svg>
