@@ -222,6 +222,16 @@ def _cmd_index(args) -> int:
     except SystemExit as exit_exc:
         print(f"phrour-repograph: {exit_exc.args[0] if exit_exc.args else ''}", file=sys.stderr)
         return 2
+    from .storelock import writer_lock
+
+    def waiting() -> None:
+        print(f"phrour-repograph: another writer holds {args.db}; waiting", file=sys.stderr, flush=True)
+
+    with writer_lock(args.db, on_wait=waiting):
+        return _index_locked(args, trust)
+
+
+def _index_locked(args, trust: TrustConfig) -> int:
     graph = Graph(args.db)
     try:
         if args.workspace:
