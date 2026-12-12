@@ -6,6 +6,26 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-12
+
+An independent review of 0.3.0 found six defects; each fix has a test.
+
+### Fixed
+- `observed` always opened the store `immutable=1`, so a pending `-wal` was ignored and the
+  report could show stale rows or fail. The open now refuses `immutable` when a sidecar holds
+  data, and `observed` applies the WAL instead.
+- `import-observed` crashed with a traceback on a `history.db` from another schema. It now
+  prints one line and exits 2.
+- `observed` counted ports and services that its rows could not show. Counts and rows now come
+  from the same data.
+- A gone host with unreadable attrs was reported by a stale name, not its address.
+- The Windows case-insensitive path fallback lowercased graph keys. It keeps the original case.
+- `doctor` and `open_readonly` each had their own sidecar check; both use one helper now.
+
+### Changed
+- The README is 87 lines: one hero image, the four answers, quick start, both bridges, the
+  local promise. The Impact and Network images moved to `docs/ui.md`.
+
 ## [0.3.0] - 2026-12-12
 This release includes the 0.2.0 milestone (2026-12-11), which was tagged internally but never
 published, so PyPI moves from 0.1.3 to 0.3.0. Added since 0.2.0: the live security graph UI
