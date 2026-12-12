@@ -124,6 +124,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_stats = sub.add_parser("stats", help="show graph counts")
     p_stats.add_argument("--json", action="store_true")
 
+    p_doctor = sub.add_parser(
+        "doctor", help="explain why a store or the UI is not working (read-only)"
+    )
+    p_doctor.add_argument(
+        "--db",
+        default=argparse.SUPPRESS,
+        help="graph database path (overrides --db before the command)",
+    )
+    p_doctor.add_argument("--port", type=int, help="check that 127.0.0.1:PORT is free")
+    p_doctor.add_argument("--json", action="store_true")
+
     p_query = sub.add_parser("query", help="find nodes")
     p_query.add_argument("--kind")
     p_query.add_argument("--name")
@@ -383,6 +394,19 @@ def _cmd_stats(args) -> int:
             print(f"edge {kind:<14} {count}")
         print(f"next: phrour-repograph --db {args.db} query --kind function")
     return 0
+
+
+def _cmd_doctor(args) -> int:
+    from .doctor import run
+
+    db = getattr(args, "db", None) or DEFAULT_DB
+    report = run(db, port=getattr(args, "port", None))
+    if args.json:
+        _emit(report, True)
+    else:
+        for check in report["checks"]:
+            print(f"{check['status']:<4} {check['name']:<8} {check['detail']}")
+    return report["exit_code"]
 
 
 def _cmd_query(args) -> int:
@@ -857,6 +881,7 @@ COMMANDS = {
     "init": _cmd_init,
     "index": _cmd_index,
     "stats": _cmd_stats,
+    "doctor": _cmd_doctor,
     "query": _cmd_query,
     "search": _cmd_search,
     "trace": _cmd_trace,

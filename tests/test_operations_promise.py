@@ -35,6 +35,9 @@ ALLOWED = {
         "http.server": "runs the loopback HTTP server in-process",
         "webbrowser": "--open hands the loopback URL to the local desktop browser",
     },
+    "doctor.py": {
+        "socket": "one loopback bind and close for the --port check; it never dials out",
+    },
 }
 
 URL_WITH_HOST = re.compile(r"https?://[A-Za-z0-9.\-]+")
@@ -79,9 +82,9 @@ def test_no_undeclared_url_with_host():
     assert not problems, "undeclared URL: " + "; ".join(problems)
 
 
-def test_the_probe_is_the_only_socket_user():
+def test_socket_users_are_declared():
     socket_users = {p.name for p in _sources() if "socket" in _imports(ast.parse(p.read_text(encoding="utf-8")))}
-    assert socket_users == {"observe.py"}
+    assert socket_users == {"doctor.py", "observe.py"}
 
 
 def test_check_bind_accepts_loopback_only():
