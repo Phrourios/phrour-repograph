@@ -39,6 +39,12 @@ Pass `--db PATH` before the subcommand to use another file:
   jobs with SIGINT ignored. Use SIGTERM to stop `serve-ui` or `watch` started that way.
 - **The lock file stays on disk at 0 bytes.** The kernel drops the lock when the process exits.
 
+## Version 0.3.0
+
+The 0.3.0 Windows fixes handle 8.3 short paths (`RUNNER~1` against `runneradmin`), which had made
+review paths, ignore rules and the Python indexer fail. The fixes were measured on Windows 11 with
+`TEMP` forced to the short form.
+
 ## Not verified
 
 A real Apple Silicon Mac, Windows 11, PowerShell (only Git Bash was used), and a service manager
