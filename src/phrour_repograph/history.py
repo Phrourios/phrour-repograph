@@ -222,6 +222,23 @@ class HistoryStore:
             "changes": [{**dict(r), "info": _attrs(r["info"])} for r in rows],
         }
 
+    def last_changed_files(self, repo: str) -> dict:
+        """The newest snapshot that added or changed files in `repo`, and those files.
+
+        Deleted files are left out: they are no longer in the graph, so they have no blast radius.
+        A snapshot that only deleted files is skipped for an older one."""
+        where = "repo = ? AND op != '-' AND path IS NOT NULL AND path != ''"
+        row = self.conn.execute(
+            f"SELECT c.snapshot, s.taken FROM changes c JOIN snapshots s ON s.id = c.snapshot WHERE c.{where.replace(' AND ', ' AND c.')}"
+            " ORDER BY c.snapshot DESC LIMIT 1", (repo,),
+        ).fetchone()
+        if row is None:
+            return {"snapshot": None, "taken": None, "files": []}
+        files = [r[0] for r in self.conn.execute(
+            f"SELECT DISTINCT path FROM changes WHERE snapshot = ? AND {where} ORDER BY path LIMIT 200", (row[0], repo),
+        )]
+        return {"snapshot": row[0], "taken": row[1], "files": files}
+
     def recent_owners(self, since: str) -> dict[str, dict]:
         """Atlas owner keys touched since `since`, with counts per op: the atlas change overlay."""
         rows = self.conn.execute(

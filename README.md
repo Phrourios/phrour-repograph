@@ -227,6 +227,14 @@ Events are ranked: a new endpoint or a package that moved closer to an endpoint 
 advisory on a package an endpoint reaches is critical, and a host that stops answering in an
 `observe` run is high. `serve-ui` opens on the Changes view when something is new.
 
+### The UI as the hub: `serve-ui`
+
+`serve-ui` opens on the Brief: one verdict sentence, an exposure radar of every package by its
+distance to an entry point, and next steps that open the view to act in. Review a branch, walk a
+blast radius, read attack paths and watch the ping map from the same page. `Ctrl+K` reaches every
+view, action and node. Guided mode explains each view; Expert mode shows every control. The page
+installs as an app and stays readable offline. See [docs/ui.md](docs/ui.md).
+
 ### Review a pull request: `review`
 
 `review` indexes the base and head commits of a change set and reports what the change does to
