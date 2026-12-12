@@ -5,6 +5,10 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Attack paths advisory facts: `/api/advisories` keeps `affects` and adds `facts` per affected
+  dependency (classification, code evidence level, installed version, services, source file,
+  engine version and record id). The advisory box shows the ExploitGraph answer as badges and
+  names the source. Tests: `tests/test_ui_hub.py`.
 - UI in Safari: `-webkit-backdrop-filter` on every blurred surface, the Attack paths repository
   picker no longer zooms on iOS, and the Help and Menu sheets scroll inside the screen on
   landscape phones.
