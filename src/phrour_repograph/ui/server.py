@@ -96,6 +96,7 @@ class App:
         base = self.db.parent
         self.observations = Path(observations) if observations else base / "observations.db"
         self.vectors = Path(vectors) if vectors else base / "vectors.db"
+        self.history = base / "history.db"
         self._atlas_cache: dict[tuple, dict] = {}
 
     def _graph(self) -> Graph:
@@ -128,7 +129,83 @@ class App:
             finally:
                 store.close()
             run = {"id": row[0], "finished": row[1]} if row else None
-        return {"graph": self._fingerprint(self.db), "vectors": self._fingerprint(self.vectors), "run": run}
+        latest = None
+        if self.history.exists():
+            store = self._history()
+            try:
+                latest = store.latest_event_id()
+            finally:
+                store.close()
+        return {"graph": self._fingerprint(self.db), "vectors": self._fingerprint(self.vectors), "run": run,
+                "event": latest}
+
+    def _history(self):
+        from phrour_repograph.history import HistoryError, HistoryStore
+
+        try:
+            return HistoryStore(self.history, readonly=True)
+        except HistoryError as exc:
+            raise UsageError(str(exc)) from exc
+
+    def api_changes(self, params: dict) -> dict:
+        """The ranked change feed. `after` is an event id; `watch` (repeatable) keeps only events on
+        those node keys, their atlas owners or those repositories."""
+        from phrour_repograph.history import SEVERITIES, HistoryError, parse_since
+
+        if not self.history.exists():
+            return {"recording": False, "events": [], "newest": 0, "snapshots": []}
+        severity = _str(params, "severity") or "info"
+        if severity not in SEVERITIES:
+            raise UsageError(f"severity must be one of {', '.join(SEVERITIES)}")
+        watch = [w for w in params.get("watch", []) if w][:200]
+        if any(len(w) > 2000 for w in watch):
+            raise UsageError("watch is too long")
+        store = self._history()
+        try:
+            events = store.events(
+                after=_int(params, "after", 0, 0, 2**62),
+                since=parse_since(_str(params, "since")),
+                min_severity=severity,
+                repo=_str(params, "repo"),
+                subjects=watch or None,
+                limit=_int(params, "limit", 200, 1, 1000),
+            )
+            return {"recording": True, "events": events, "newest": store.latest_event_id(),
+                    "snapshots": store.snapshots(limit=_int(params, "snapshots", 30, 0, 500)),
+                    "checked": (store.conn.execute("SELECT value FROM meta WHERE key='checked'").fetchone()
+                                or [None])[0]}
+        except HistoryError as exc:
+            raise UsageError(str(exc)) from exc
+        finally:
+            store.close()
+
+    def api_snapshot(self, params: dict) -> dict:
+        """The raw node, edge and reach changes of one snapshot."""
+        from phrour_repograph.history import HistoryError
+
+        if not self.history.exists():
+            raise UsageError("no history.db; run: phrour-repograph record")
+        store = self._history()
+        try:
+            return store.snapshot_changes(_int(params, "id", 0, 1, 2**62), repo=_str(params, "repo"),
+                                          limit=_int(params, "limit", 300, 1, 2000))
+        except HistoryError as exc:
+            raise UsageError(str(exc)) from exc
+        finally:
+            store.close()
+
+    def api_recent(self, params: dict) -> dict:
+        """Atlas node keys changed in the last `hours`, with +/-/~ counts: the atlas change overlay."""
+        hours = _int(params, "hours", 24, 1, 24 * 90)
+        if not self.history.exists():
+            return {"hours": hours, "owners": {}}
+        from phrour_repograph.history import parse_since
+
+        store = self._history()
+        try:
+            return {"hours": hours, "owners": store.recent_owners(parse_since(f"{hours}h"))}
+        finally:
+            store.close()
 
     def api_atlas(self, params: dict) -> dict:
         """The whole store folded to modules and security kinds (see `ui/atlas.py`)."""

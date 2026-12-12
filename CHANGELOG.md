@@ -5,6 +5,21 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added (0.4.0, Changes: the reason to come back)
+- `record`: diffs the store against the last recorded state and writes a change log and ranked
+  events to `history.db`, a sibling file the deterministic commands never read. Opens
+  `graph.db` and `observations.db` read-only. First run is a baseline.
+- `changes`: the ranked feed (`--since`, `--min-severity`, `--repo`, `--json`, `--markdown`),
+  with named cursors (`--unseen NAME --mark`) so each notifier sees each event once.
+- `history snapshots` and `history diff FROM TO` (net change between two snapshots; replaces
+  the M6 `compare` plan).
+- UI: a Changes view (landing page when something is new, severity tiles, 7-day timeline,
+  watchlist, snapshot details, Markdown digest), a "Changed 24 h" ring overlay on the atlas,
+  stars for watched nodes, a rail badge and tab title count, and live toasts for new events.
+- API: `/api/changes`, `/api/snapshot`, `/api/recent`; `/api/pulse` carries the newest event id.
+- `build_reach(store_sha256=...)` lets a caller hash the store once for many repositories
+  (history records 19 repositories in 0.7 s instead of 5.8 s).
+
 ### Added (0.3.0 M1b, the visual graph)
 - `serve-ui` redesign. A canvas graph engine (`ui/graph.js`, Barnes-Hut layout, pan, zoom,
   pinch, drag to pin, focus, flowing highlight, spawn and fade on live change) draws five views:

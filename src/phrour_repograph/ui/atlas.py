@@ -39,8 +39,8 @@ def _attrs(raw) -> dict:
     return value if isinstance(value, dict) else {}
 
 
-def build_atlas(conn, repo: str | None = None) -> dict:
-    """Fold the store behind `conn` (a read-only sqlite3 connection) into the atlas."""
+def fold_index(conn):
+    """Load the store and return (nodes, edges, owner): owner(key) is the atlas node a key folds into."""
     nodes: dict[str, dict] = {}
     for key, kind, name, node_repo, path, line, attrs in conn.execute(
         "SELECT key, kind, name, repo, path, line, attrs FROM nodes ORDER BY key"
@@ -85,6 +85,14 @@ def build_atlas(conn, repo: str | None = None) -> dict:
         for item in seen:
             owner_cache[item] = result
         return result
+
+    return nodes, edges, owner
+
+
+def build_atlas(conn, repo: str | None = None) -> dict:
+    """Fold the store behind `conn` (a read-only sqlite3 connection) into the atlas."""
+    nodes, edges, owner = fold_index(conn)
+    repo_key = {n["repo"]: k for k, n in nodes.items() if n["kind"] == "repository"}
 
     def in_scope(key: str) -> bool:
         node = nodes[key]

@@ -175,6 +175,23 @@ error. `impact` indexes the target repository before it analyses; pass `--no-ind
 the database exactly as it is, for read-only use on a snapshot or a mounted database. The other
 commands read the existing database.
 
+### What changed since you last looked
+
+Run `record` after each `index` (a timer or a CI step). The first run is a baseline; every
+later run writes a change log and ranked events to `history.db`, next to the graph.
+
+```bash
+phrour-repograph --db .phrour-repograph/graph.db record
+phrour-repograph --db .phrour-repograph/graph.db changes --since 24h --min-severity medium
+phrour-repograph --db .phrour-repograph/graph.db changes --since 7d --markdown > digest.md
+phrour-repograph --db .phrour-repograph/graph.db changes --unseen chat --mark   # only what this reader has not seen
+phrour-repograph --db .phrour-repograph/graph.db history diff 12 40 --json
+```
+
+Events are ranked: a new endpoint or a package that moved closer to an endpoint is high, a new
+advisory on a package an endpoint reaches is critical, and a host that stops answering in an
+`observe` run is high. `serve-ui` opens on the Changes view when something is new.
+
 <!-- mcp-name: io.github.Phrourios/phrour-repograph -->
 
 ## MCP server
