@@ -5,6 +5,26 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added (Photophore bridge, 2026-12-12)
+- `import-observed FILE` reads Photophore's `observed-inventory.json` (schema
+  `photophore.observed-inventory`, version 1.0; anything else is refused) into
+  `host:observed:<address>`, `port:observed:<address>:<port>/tcp` and
+  `service:observed:<address>:<port>` nodes with `host --exposes--> port` (1.0) and
+  `port --runs--> service` (0.8, banners can lie). Provenance is `observed`.
+- A re-import replaces every observed node and its edges, so a host that left the network
+  leaves the graph. Product, version, vendor and other remote text are capped at 120
+  characters and stored as data. No network access.
+- Contract: `docs/photophore-bridge.md`, a byte copy of Photophore's
+  `docs/integrations/repograph.md`.
+
+### Fixed (Photophore bridge)
+- `import-observed` holds the store's writer lock, like `index` and `--refresh`,
+  so a `watch` batch cannot interleave with an import. A second import of the
+  same file changes no node count and adds no history event (tested).
+
+### Changed (ontology 0.3)
+- New edge kind `runs`; `ONTOLOGY_VERSION` is 0.3. The store schema stays 3, so existing
+  stores open without a rebuild. `export` and the reach document now report ontology 0.3.
 ### Added (0.5.0, `up`: one command from install to a live UI)
 - `up PATH [PATH...]` picks a store (`--db`, else the per-user data dir: XDG on Linux,
   Application Support on macOS, LOCALAPPDATA on Windows), indexes each path (a folder with
@@ -80,7 +100,6 @@ All notable changes to this project are documented here. The format follows
   shared with `review`.
 - The export skips symbolic links, as `index` does, so an absolute link cannot stop a review.
 - docs/review.md: what it reports, how it works, GitHub and Forgejo Actions setup.
-
 ### Added (0.4.0, Changes: the reason to come back)
 - `record`: diffs the store against the last recorded state and writes a change log and ranked
   events to `history.db`, a sibling file the deterministic commands never read. Opens
