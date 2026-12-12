@@ -248,6 +248,11 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
 .adv { padding: 8px 0; border-top: 1px solid rgba(255, 107, 107, 0.15); font-size: 12.5px; }
 .adv:first-of-type { border-top: 0; }
 .adv strong { font-family: var(--mono); }
+.adv-fact { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; font-size: 12px; }
+.adv-fact .mono { color: var(--soft); }
+.badge.reachable { color: var(--red); border-color: rgba(255, 107, 107, 0.4); background: rgba(255, 107, 107, 0.08); }
+.badge.installed { color: var(--amber); border-color: rgba(247, 184, 61, 0.4); background: rgba(247, 184, 61, 0.07); }
+.badge.unknown { color: var(--violet); border-color: rgba(180, 140, 255, 0.35); background: rgba(180, 140, 255, 0.06); }
 .crumb { padding: 7px 12px; border-radius: 9px; background: rgba(12, 18, 21, 0.85); border: 1px solid var(--rule); font: 12.5px var(--mono); color: var(--soft); max-width: 100%; }
 .chain-list { max-height: 34%; width: min(520px, calc(100% - 28px)); display: flex; flex-direction: column; gap: 6px; }
 .chain {

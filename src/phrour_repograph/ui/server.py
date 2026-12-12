@@ -453,17 +453,38 @@ class App:
         return {"repo": repo, "groups": groups}
 
     def api_advisories(self, params: dict) -> dict:
-        """Vulnerability nodes and what they affect (filled by `import-findings`)."""
+        """Vulnerability nodes and what they affect (filled by `import-findings`).
+
+        `affects` stays the node summary list. `facts` carries the ExploitGraph answer per
+        affected dependency: the classification, the code evidence level and where it came from.
+        """
         graph = self._graph()
         try:
             rows = []
             for node in graph.query(kind="vulnerability", limit=MAX_LIMIT):
-                affects = [
-                    _summary(item.get("node"))
-                    for item in graph.neighbors(node["key"], "out", kinds=["affects"])
-                    if item.get("node")
-                ]
-                rows.append({"node": _summary(node), "attrs": node.get("attrs") or {}, "affects": affects})
+                affects = []
+                facts = {}
+                for item in graph.neighbors(node["key"], "out", kinds=["affects"]):
+                    affected = item.get("node")
+                    if not affected:
+                        continue
+                    affects.append(_summary(affected))
+                    attrs = (item.get("edge") or {}).get("attrs") or {}
+                    facts[affected["key"]] = {
+                        key: attrs.get(key)
+                        for key in (
+                            "classification",
+                            "code_evidence",
+                            "installed_version",
+                            "services",
+                            "source",
+                            "source_file",
+                            "engine_version",
+                            "record_id",
+                        )
+                        if attrs.get(key) is not None
+                    }
+                rows.append({"node": _summary(node), "attrs": node.get("attrs") or {}, "affects": affects, "facts": facts})
         finally:
             graph.close()
         return {"advisories": sorted(rows, key=lambda r: r["node"]["key"])}

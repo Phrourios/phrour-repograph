@@ -60,6 +60,17 @@ The Brief reads `/api/posture`. It folds each repository's reach and caches the 
 repository's newest `indexed_at`, so a saved file recomputes only its own repository. The server
 starts the first fold when it starts (about 9 s for 33 repositories and 13,000 nodes).
 
+### Attack paths
+
+The package list ranks by advisories, evidence and chains. Selecting a package draws one lane
+per chain from an endpoint or entrypoint to the dependency, with zoom, pan and fit.
+
+The advisory box under the stage comes from `/api/advisories`. For each affected dependency it
+shows the ExploitGraph answer: `reachable`, `installed` or `unknown`, the code evidence level
+(`called-from-endpoint` and so on), the installed version, and the source file and record id when
+`import-findings` wrote the finding. A package with no imported finding shows no facts, not a
+guess.
+
 ### Review
 
 Pick a repository and two branches, then run. "As a PR" compares the head with the merge base, as

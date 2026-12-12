@@ -339,3 +339,38 @@ def test_bad_query_and_missing_fetch_metadata_are_refused(gitrepo):
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_advisories_carry_the_exploitgraph_answer(gitrepo, tmp_path):
+    """The advisory overlay shows reachability, code evidence and where the finding came from."""
+    from phrour_repograph.bridge import import_findings
+    from phrour_repograph.graph import Graph
+
+    _, db = gitrepo
+    path = tmp_path / "findings.json"
+    path.write_text(json.dumps({"findings": [{
+        "vuln_id": "GHSA-9wx4-h78v-vm56",
+        "package": "requests",
+        "ecosystem": "PyPI",
+        "installed_version": "2.31.0",
+        "classification": "reachable",
+        "services": ["web"],
+        "summary": "test advisory",
+        "code_evidence": {"level": "called-from-endpoint"},
+    }]}), encoding="utf-8")
+    graph = Graph(db)
+    try:
+        import_findings(graph, path)
+    finally:
+        graph.close()
+
+    data = App(db).api_advisories({})
+    row = next(r for r in data["advisories"] if r["node"]["name"] == "GHSA-9wx4-h78v-vm56")
+    assert any(item["key"] == "dependency:pypi:requests" for item in row["affects"])
+    fact = row["facts"]["dependency:pypi:requests"]
+    assert fact["classification"] == "reachable"
+    assert fact["code_evidence"] == "called-from-endpoint"
+    assert fact["installed_version"] == "2.31.0"
+    assert fact["services"] == ["web"]
+    assert fact["source"] == "exploitgraph"
+    assert fact["source_file"] == "findings.json"

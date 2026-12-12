@@ -654,9 +654,22 @@ function renderPaths(focusKey) {
   }));
   const advs = (pathsState.advisories || []).filter((a) => a.affects.some((n) => pkgs.some((p) => p.key === n.key)));
   fill($("advisories"), ...(advs.length ? [el("div", { class: "adv-box" }, el("h2", {}, `Advisories · ${advs.length}`),
-    ...advs.map((a) => el("div", { class: "adv" }, el("strong", {}, a.node.name), " ",
-      a.attrs.level ? el("span", { class: "badge vuln" }, a.attrs.level) : null,
-      a.attrs.summary ? el("div", { class: "muted" }, a.attrs.summary) : null)))] : []));
+    ...advs.map((a) => {
+      const facts = a.facts || {};
+      const affected = (a.affects || []).filter((n) => pkgs.some((p) => p.key === n.key));
+      const source = affected.map((n) => facts[n.key]).find((f) => f && f.source === "exploitgraph");
+      return el("div", { class: "adv" }, el("strong", {}, a.node.name), " ",
+        a.attrs.summary ? el("div", { class: "muted" }, a.attrs.summary) : null,
+        ...affected.map((n) => {
+          const fact = facts[n.key] || {};
+          return el("div", { class: "adv-fact" },
+            el("span", { class: "mono" }, n.name),
+            fact.installed_version ? el("span", { class: "mono muted" }, fact.installed_version) : null,
+            fact.classification ? el("span", { class: "badge " + fact.classification }, fact.classification) : null,
+            fact.code_evidence ? el("span", { class: "badge " + fact.code_evidence }, fact.code_evidence) : null);
+        }),
+        source ? el("div", { class: "muted small" }, `ExploitGraph${source.record_id ? " · " + source.record_id : ""}${source.source_file ? " · " + source.source_file : ""}`) : null);
+    }))] : []));
   const visible = pkgs.filter((p) => !pathsState.filter.has(p.evidence));
   fill($("pkg-list"), ...visible.map((p) => {
     const v = vulnFor(p.key);
