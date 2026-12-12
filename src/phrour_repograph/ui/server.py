@@ -81,6 +81,8 @@ def _int(params: dict, name: str, default: int, low: int, high: int) -> int:
 
 
 MAX_IMPACT_FILES = 200
+MAX_REVIEW_JOBS = 2  # one running, one waiting
+GIT_ROUTES = {"review", "refs"}  # run git: same-origin GET only
 REF_RE = re.compile(r"^(?!-)[A-Za-z0-9._/@^~+-]{1,200}$")  # a branch, tag or sha; never an option
 
 
@@ -101,6 +103,10 @@ def _summary(node: dict | None) -> dict | None:
     return {k: node.get(k) for k in ("key", "kind", "name", "repo", "path", "line")} | {
         "security": is_security_highlight(node)
     }
+
+
+class BusyError(Exception):
+    """A limit was reached; the client should retry later (HTTP 429)."""
 
 
 class App:
@@ -602,8 +608,13 @@ class App:
 
     def api_review(self, params: dict) -> dict:
         """Start or poll a `review` of BASE...HEAD. The first call starts a job; later calls with the
-        same arguments return its state. It indexes two commits in a temporary folder and caches
-        the base store under the user cache; it never writes the graph or the work tree."""
+        same commits return its state. It indexes two commits in a temporary folder and caches
+        the base store under the user cache; it never writes the graph or the work tree.
+
+        Jobs are keyed on the resolved commits, so a push to a branch gives a new review. At most
+        MAX_REVIEW_JOBS jobs wait or run at once; another new job is refused (BusyError, 429)."""
+        from phrour_repograph.review import ReviewError, _resolve
+
         repo = _str(params, "repo", required=True)
         base = _str(params, "base", required=True)
         head = _str(params, "head") or "HEAD"
@@ -611,39 +622,53 @@ class App:
             if not REF_RE.match(ref) or ".." in ref:
                 raise UsageError(f"not a plain git ref: {ref!r}")
         merge_base = (_str(params, "mode") or "pr") == "pr"
-        key = (repo, base, head, merge_base)
+        root = self._git_root(repo)
+        try:
+            base_sha, head_sha = _resolve(root, base + ("..." if merge_base else ""), head)
+        except ReviewError as exc:
+            raise UsageError(str(exc)) from exc
+        key = (repo, base_sha, head_sha)
         with self._jobs_lock:
             job = self._jobs.get(key)
             if job is None or (job["state"] in ("done", "error") and _str(params, "rerun") == "1"):
-                root = self._git_root(repo)
-                job = {"state": "queued", "started": time.time(), "repo": repo, "base": base, "head": head}
+                busy = sum(1 for j in self._jobs.values() if j["state"] in ("queued", "running"))
+                if busy >= MAX_REVIEW_JOBS:
+                    raise BusyError("a review is already running; try again when it finishes")
+                job = {"state": "queued", "started": time.time(), "repo": repo, "base": base, "head": head,
+                       "base_sha": base_sha, "head_sha": head_sha}
+                self._jobs.pop(key, None)  # a re-run moves to the newest end of the list
                 self._jobs[key] = job
-                while len(self._jobs) > 12:
-                    self._jobs.pop(next(iter(self._jobs)))
-                threading.Thread(target=self._run_review, args=(job, root, merge_base), daemon=True).start()
-        view = {k: v for k, v in job.items() if k != "_review"}
-        view["elapsed"] = round(time.time() - job["started"], 1)
+                # Drop the oldest finished jobs; a waiting or running job is never dropped.
+                for old in [k for k, j in self._jobs.items() if j["state"] in ("done", "error")][:max(0, len(self._jobs) - 12)]:
+                    del self._jobs[old]
+                threading.Thread(target=self._run_review, args=(key, job, root), daemon=True).start()
+            view = dict(job)  # copied under the lock: the worker replaces the job, never edits it in place
+        view["elapsed"] = round(time.time() - view["started"], 1)
         return view
 
-    def _run_review(self, job: dict, root: Path, merge_base: bool) -> None:
+    def _finish(self, key: tuple, job: dict, **changes) -> dict:
+        new = {**job, **changes}
+        with self._jobs_lock:
+            if self._jobs.get(key) is job:
+                self._jobs[key] = new
+        return new
+
+    def _run_review(self, key: tuple, job: dict, root: Path) -> None:
         from phrour_repograph.review import ReviewError, default_cache, run_review, to_markdown
         from phrour_repograph.trust import TrustConfigError, load_trust
 
         with self._review_slot:
-            job["state"] = "running"
+            job = self._finish(key, job, state="running")
             try:
-                review = run_review(root, job["base"] + ("..." if merge_base else ""), job["head"],
+                # The resolved commits, so the answer matches the key even if a branch moves meanwhile.
+                review = run_review(root, job["base_sha"], job["head_sha"],
                                     trust=load_trust(None, []), repo=job["repo"], cache=default_cache())
-                job["result"] = review.to_dict()
-                job["markdown"] = to_markdown(review)
-                job["state"] = "done"
+                self._finish(key, job, state="done", result=review.to_dict(), markdown=to_markdown(review))
             except (ReviewError, TrustConfigError, ValueError, OSError) as exc:
-                job["error"] = str(exc)[:500]
-                job["state"] = "error"
+                self._finish(key, job, state="error", error=str(exc)[:500])
             except Exception as exc:  # noqa: BLE001 - the page gets a message, the log gets the detail
                 sys.stderr.write(f"serve-ui: review failed: {exc!r}\n")
-                job["error"] = "review failed, see the server log"
-                job["state"] = "error"
+                self._finish(key, job, state="error", error="review failed, see the server log")
 
     def api_repos(self, params: dict) -> dict:
         graph = self._graph()
@@ -723,8 +748,18 @@ def make_handler(app: App, allowed_hosts: set[str]):
                 self._json(HTTPStatus.NOT_FOUND, {"error": "not found"}, head)
                 return
             params = parse_qs(parts.query, keep_blank_values=False, max_num_fields=20)
+            route = parts.path[len("/api/"):]
+            if route in GIT_ROUTES:
+                # These run git. A HEAD request, or a request another site made the browser send
+                # (an <img> or a link), must not start work.
+                site = self.headers.get("Sec-Fetch-Site")
+                if head or (site is not None and site not in ("same-origin", "none")):
+                    self._json(HTTPStatus.FORBIDDEN, {"error": "same-origin GET only"}, head)
+                    return
             try:
-                data = app.handle(parts.path[len("/api/"):], params)
+                data = app.handle(route, params)
+            except BusyError as exc:
+                self._json(HTTPStatus.TOO_MANY_REQUESTS, {"error": str(exc)}, head)
             except LookupError:
                 self._json(HTTPStatus.NOT_FOUND, {"error": "unknown endpoint"}, head)
             except (UsageError, ValueError) as exc:

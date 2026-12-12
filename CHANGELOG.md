@@ -5,6 +5,27 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added (UI hub, 2026-12-12)
+- Brief, the new home view: a verdict sentence, an exposure radar (each package by its distance to
+  an entry point, a sector per repository, advisories ringed, new events ripple), cards, next
+  steps and repositories ranked by exposure. New API `/api/posture`, cached per repository.
+- Review view: run `review` from the page with branch pickers, "As a PR" or "Direct", copy the
+  PR comment or the `pytest` command. New APIs `/api/refs` and `/api/review` (background job,
+  one at a time, plain refs only).
+- Command palette (`Ctrl+K`): views, actions, scope and graph nodes.
+- Guided and Expert modes, chosen on the first visit; Guided adds a closable hint to each view.
+- Menu sheet: scope (the only scope control on a phone), mode, palette, install.
+- Installable app: manifest, icons, a network-first service worker; offline, the page shows the
+  last saved answers and says so.
+
+### Fixed (UI hub)
+- Severity tiles in Changes were `div`s without keyboard support, and they counted only the
+  filtered list (pick "High" and the others fell to 0). They are buttons and count the range.
+- On a phone the toast covered the primary button for 6 s; it now sits under the top bar and a
+  tap closes it. The phone layout was 19 px wider than the screen (the search input's default
+  width). All eight views now fit the phone rail.
+- Dates older than two days read in days, not hours.
+
 ### Fixed (UI audit, 2026-12-12)
 - Evidence badges flew out of place in Attack paths (over the filter chips, the title and the
   canvas corner). Cause: the 0.4 rail counter reused the class `.badge` with `position: absolute`.

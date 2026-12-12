@@ -314,12 +314,12 @@ function renderBrief(d) {
 }
 
 // ---------- Review: the PR check, from the page ----------
-const reviewState = { refs: null, polling: 0, last: null };
+const reviewState = { refs: null, polling: 0, last: null, run: 0 };
 async function loadReviewView() {
   const sel = $("rv-repo");
   if (!sel.options.length) {
     if (!state.stats) await loadScopes();
-    const repos = Object.entries(state.stats.repos || {}).filter(([r]) => r).sort((a, b) => b[1] - a[1]).map(([r]) => r);
+    const repos = Object.entries(state.stats.repos || {}).filter(([r]) => r).sort((a, b) => (b[1].files || 0) - (a[1].files || 0)).map(([r]) => r);
     fill(sel, repos.map((r) => el("option", { value: r }, shortRepo(r))));
     sel.value = store.get("rvRepo", state.scope || repos[0] || "");
     if (!sel.value) sel.value = repos[0] || "";
@@ -358,14 +358,22 @@ async function runReview(rerun) {
     mode: document.querySelector("#rv-mode button.on").dataset.mode, rerun: rerun ? 1 : "" };
   if (params.base === params.head) { toast("Pick two different branches.", true); return; }
   const out = $("rv-out");
-  const started = Date.now();
+  const started = Date.now(), run = ++reviewState.run; // a reply from an older run is dropped
   $("rv-run").disabled = true;
   fill(out, el("div", { class: "rv-progress" }, el("div", { class: "scan" }), el("b", { id: "rv-state" }, "Starting…"),
     el("p", { class: "muted small" }, "Indexing both commits in a temporary folder. The work tree and the graph stay as they are.")));
   clearInterval(reviewState.polling);
   const tick = async () => {
+    if (tick.busy) return; // one poll in flight at a time
+    tick.busy = true;
     let d;
-    try { d = await api("review", params); } catch (e) { clearInterval(reviewState.polling); $("rv-run").disabled = false; fill(out, el("p", { class: "err" }, e.message)); return; }
+    try { d = await api("review", params); } catch (e) {
+      tick.busy = false;
+      if (run !== reviewState.run) return;
+      clearInterval(reviewState.polling); $("rv-run").disabled = false; fill(out, el("p", { class: "err" }, e.message)); return;
+    }
+    tick.busy = false;
+    if (run !== reviewState.run) return;
     params.rerun = "";
     const s = $("rv-state");
     if (s) s.textContent = `${d.state === "queued" ? "Waiting for another review" : "Indexing"} · ${((Date.now() - started) / 1000).toFixed(0)} s`;
@@ -417,7 +425,8 @@ function actions() {
     { group: "Do", label: "Copy the change digest", run: () => { show("changes"); setTimeout(() => $("ch-digest").click(), 400); } },
     { group: "Do", label: "Mark all changes seen", run: () => { show("changes"); setTimeout(() => $("ch-seen").click(), 400); } },
     { group: "Do", label: "Files from the last change: blast radius", run: () => { show("impact"); setTimeout(() => $("impact-last").click(), 500); } },
-    { group: "Mode", label: mode.get() === "expert" ? "Switch to Guided mode" : "Switch to Expert mode", run: () => mode.set(mode.get() === "expert" ? "guided" : "expert") },
+    { group: "Mode", label: document.body.dataset.mode === "expert" ? "Switch to Guided mode" : "Switch to Expert mode",
+      run: () => { mode.set(document.body.dataset.mode === "expert" ? "guided" : "expert"); $("mode-pick").hidden = true; } },
     { group: "Do", label: "Keyboard shortcuts", hint: "?", run: () => toggleHelp(true) },
   ];
   if (install.prompt) list.push({ group: "Do", label: "Install as an app", run: () => install.run() });
@@ -463,7 +472,7 @@ function drawPalette() {
 }
 $("pal-q").addEventListener("input", (ev) => renderPalette(ev.target.value));
 $("pal-q").addEventListener("keydown", (ev) => {
-  if (ev.key === "ArrowDown") { ev.preventDefault(); palette.at = Math.min(palette.items.length - 1, palette.at + 1); drawPalette(); }
+  if (ev.key === "ArrowDown") { ev.preventDefault(); palette.at = Math.max(0, Math.min(palette.items.length - 1, palette.at + 1)); drawPalette(); }
   else if (ev.key === "ArrowUp") { ev.preventDefault(); palette.at = Math.max(0, palette.at - 1); drawPalette(); }
   else if (ev.key === "Enter") { ev.preventDefault(); const a = palette.items[palette.at]; if (a) { closePalette(); a.run(); } }
   else if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); closePalette(); }
@@ -523,3 +532,28 @@ window.addEventListener("rg:events", (ev) => {
   if (state.view === "brief") loadBrief();
 });
 window.addEventListener("rg:graph", () => { if (state.view === "brief") loadBrief(); });
+
+// Guided mode: one sentence on top of each view that says what it answers. Closed hints stay closed.
+const HINTS = {
+  changes: "What moved since you last looked: new endpoints, packages that came closer to an entry point, new advisories and hosts that stopped answering. Star anything to follow it.",
+  atlas: "Every repository and its modules as one map. Drag to move, scroll to zoom, select a node for its details. Rings mark what changed in the last 24 hours.",
+  review: null,
+  paths: "How attacker input could reach a third-party package: from an entry point, through your functions, to the package. Pick a package on the left.",
+  impact: "What a change can break: give the files, and the graph shows what depends on them and which tests to run.",
+  network: "Which hosts and ports answer right now, from the observe probe. Red means no answer.",
+  overview: "The size of the graph and what is in it, repository by repository.",
+};
+function addHints() {
+  const closed = new Set(store.get("hintsClosed", []));
+  for (const [view, text] of Object.entries(HINTS)) {
+    if (!text || closed.has(view)) continue;
+    const host = document.querySelector(`#${view} .side-head, #${view} .page`);
+    const hint = el("p", { class: "hint g-only", role: "note" }, el("span", {}, text),
+      el("button", { type: "button", class: "x", "aria-label": "Close this hint", onclick: () => {
+        hint.remove(); closed.add(view); store.set("hintsClosed", [...closed]);
+      } }, "×"));
+    if (host) host.prepend(hint);
+    else if (view === "atlas") { hint.classList.add("floating"); $("atlas").append(hint); }
+  }
+}
+addHints();

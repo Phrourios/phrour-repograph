@@ -146,3 +146,70 @@ def test_review_refuses_refs_that_are_not_plain(gitrepo, ref):
     _, db = gitrepo
     with pytest.raises(UsageError):
         App(db).api_review({"repo": ["demo"], "base": [ref] if ref else []})
+
+
+def _wait(app: App, params: dict) -> dict:
+    deadline = time.monotonic() + 60
+    while True:
+        job = app.api_review(params)
+        if job["state"] in ("done", "error") or time.monotonic() > deadline:
+            return job
+        time.sleep(0.2)
+
+
+def test_review_jobs_follow_commits_not_branch_names(gitrepo):
+    root, db = gitrepo
+    app = App(db)
+    params = {"repo": ["demo"], "base": ["main"], "head": ["feature"]}
+    first = _wait(app, params)
+    assert first["state"] == "done"
+    (root / "auth.py").write_text("def check(token):\n    return token == 'ok'\n")
+    _git(root, "add", "-A")
+    _git(root, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "more")
+    second = _wait(app, params)
+    assert second["head_sha"] != first["head_sha"]
+    assert "auth.py" in second["result"]["changed_files"]
+
+
+def test_review_refuses_a_third_job_while_two_wait(gitrepo, monkeypatch):
+    from phrour_repograph.ui import server as srv
+
+    _, db = gitrepo
+    app = App(db)
+    gate = threading.Event()
+    monkeypatch.setattr(App, "_run_review", lambda self, key, job, root: gate.wait(10))
+    app.api_review({"repo": ["demo"], "base": ["main"], "head": ["feature"]})
+    # Keys are commit pairs: (main, feature), (feature, main) and (feature, feature) are three jobs.
+    app.api_review({"repo": ["demo"], "base": ["feature"], "head": ["main"], "mode": ["direct"]})
+    with pytest.raises(srv.BusyError):
+        app.api_review({"repo": ["demo"], "base": ["feature"], "head": ["feature"], "mode": ["direct"]})
+    # Polling a waiting job is never refused.
+    assert app.api_review({"repo": ["demo"], "base": ["main"], "head": ["feature"]})["state"] == "queued"
+    gate.set()
+
+
+def test_git_routes_refuse_head_and_cross_site_requests(gitrepo):
+    _, db = gitrepo
+    server = build_server(db, "127.0.0.1", 0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        for path in ("/api/review?repo=demo&base=main&head=feature", "/api/refs?repo=demo"):
+            cross = urllib.request.Request(base + path, headers={"Sec-Fetch-Site": "cross-site"})
+            try:
+                urllib.request.urlopen(cross, timeout=5)
+                status = 200
+            except urllib.error.HTTPError as exc:
+                status = exc.code
+            assert status == 403, path
+            try:
+                urllib.request.urlopen(urllib.request.Request(base + path, method="HEAD"), timeout=5)
+                status = 200
+            except urllib.error.HTTPError as exc:
+                status = exc.code
+            assert status == 403, path
+        same = urllib.request.Request(base + "/api/refs?repo=demo", headers={"Sec-Fetch-Site": "same-origin"})
+        assert json.loads(urllib.request.urlopen(same, timeout=5).read())["current"] == "feature"
+    finally:
+        server.shutdown()
+        server.server_close()

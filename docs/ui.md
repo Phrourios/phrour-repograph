@@ -1,0 +1,89 @@
+# The web UI: `serve-ui`
+
+`phrour-repograph serve-ui` (or `up`) serves one page on loopback. It reads the stores and never
+writes them. Publish it to other devices with `tailscale serve`, not by binding another address.
+
+## Two ways to use it
+
+The first visit asks how you want to work. Change it later in the menu (the dots at the top
+right) or with `Ctrl+K`.
+
+- **Guided** opens on the Brief. Each view starts with one sentence that says what it answers
+  (close it once and it stays closed). Graph controls that need graph knowledge (edge kinds,
+  inferred edges, freezing the layout, semantic search) are hidden.
+- **Expert** opens on Changes when something is new, otherwise on the Atlas. Every control is
+  on, the repository list on the Brief shows every repository, and the keyboard does everything.
+
+## Views
+
+| Key | View | Answers |
+|---|---|---|
+| 1 | Brief | How exposed am I, and what do I do first? |
+| 2 | Changes | What moved since I last looked? |
+| 3 | Atlas | What is in the store, and how is it connected? |
+| 4 | Review | What does this branch open before I merge it? |
+| 5 | Attack paths | How does input from an entry point reach this package? |
+| 6 | Impact | What does a change to these files reach, and which tests run? |
+| 7 | Network | Which hosts and ports answer right now? |
+| 8 | Overview | How big is the graph, and what is in it? |
+
+### Brief
+
+- **Verdict:** one sentence, coloured by the worst fact. In order: a package with a known
+  advisory that an entry point reaches, then high or critical changes in the last 24 hours, then
+  packages called from an entry point.
+- **Exposure radar:** every third-party package in every repository is a dot.
+  - The centre is the entry points: web handlers and console scripts.
+  - Rings, from the inside out: called from an entry point; referenced or imported by one;
+    imported elsewhere; tests only; declared but not imported.
+  - Each repository has a sector, and a red ring marks a known advisory.
+  - Select a dot to open its call chains in Attack paths. When a new event arrives, its
+    repository's sector ripples.
+  - The sweep stops when the system asks for reduced motion.
+- **Cards and next steps:** each card and step has a button that opens the view to act in.
+- **Repositories by exposure:** the radar as a list, for a keyboard or a screen reader.
+  Pointing at a row lights its sector.
+
+The Brief reads `/api/posture`. It folds each repository's reach and caches the result on that
+repository's newest `indexed_at`, so a saved file recomputes only its own repository. The server
+starts the first fold when it starts (about 9 s for 33 repositories and 13,000 nodes).
+
+### Review
+
+Pick a repository and two branches, then run. "As a PR" compares the head with the merge base, as
+a pull request does; "Direct" compares the two commits. The server runs the same code as the
+`review` command, in a background job. It indexes both commits in a temporary folder, and it caches
+the base store under `~/.cache/phrour-repograph/review`. It does not touch the work tree, the
+checked-out branch, or the graph. The result has a verdict, counts, events, security nodes in
+reach, changed files and tests. It also has two copy buttons: the PR comment (Markdown) and the
+`pytest` command.
+
+Limits: one review indexes at a time (others wait), the server keeps the last 12 jobs, and a ref
+must be a plain branch, tag or commit name (no leading `-`, no `..`).
+
+## Command palette
+
+`Ctrl+K` (or the lines button at the top) lists every view, the common actions (review, copy the
+digest, mark changes seen, last change blast radius, switch mode, install), every repository
+scope, and, after two letters, matching nodes from the graph.
+
+## Install as an app
+
+The page is a progressive web app. In Chromium, Edge or Android Chrome, use "Install app" in the
+menu (it appears when the browser allows installation) or the browser menu. On iOS Safari, use
+Share, then Add to Home Screen. Installation needs `https` (as `tailscale serve` gives) or
+`localhost`.
+
+The service worker (`/sw.js`) is network first:
+
+- The page and these API answers are saved after each good response: `stats`, `atlas`, `changes`,
+  `posture`, `map`, `lens`, `repos`, `recent`, `advisories`, `reach`.
+- When the server cannot be reached, the saved copy is shown with the toast "Offline: showing the
+  last saved copy", and the live indicator reads "offline".
+- `pulse`, `review`, `refs`, `impact`, `search`, `node` and `neighborhood` are never saved, so a
+  live answer is never mistaken for an old one.
+
+## Keyboard
+
+`/` search, `Ctrl+K` palette, `1` to `8` views, `j`/`k`/`Enter`/`s` in Changes, `f` fit, `+`/`-`
+zoom, `Space` freeze the atlas, `Esc` close, `?` the full list.

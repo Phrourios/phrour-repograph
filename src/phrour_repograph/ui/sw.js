@@ -4,7 +4,7 @@
 // Review jobs and git refs are never cached.
 "use strict";
 
-const VERSION = "rg-v2";
+const VERSION = "rg-v3";
 const SHELL = ["/", "/app.js", "/graph.js", "/hub.js", "/app.css", "/icon.svg", "/icon-192.png", "/manifest.webmanifest"];
 const CACHED_API = new Set(["stats", "atlas", "changes", "posture", "map", "lens", "repos", "recent", "advisories", "reach"]);
 
@@ -30,6 +30,8 @@ async function networkFirst(request, save) {
   const cache = await caches.open(VERSION);
   try {
     const response = await fetch(request);
+    // A proxy in front (tailscale serve) answers 502 when the server is down: use the saved copy.
+    if (response.status >= 500) throw new Error("server error " + response.status);
     if (save && response.ok) cache.put(request, response.clone());
     return response;
   } catch {
