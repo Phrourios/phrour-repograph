@@ -17,6 +17,9 @@ tokens built from file stat data, so the page can poll it every few seconds for 
 from __future__ import annotations
 
 import hashlib
+import re
+import threading
+import time
 import ipaddress
 import json
 import os
@@ -33,13 +36,21 @@ from phrour_repograph.impact import HIGHLIGHT_KINDS, analyze, is_security_highli
 MAX_LIMIT = 500
 CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
-    "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    "connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; "
+    "frame-ancestors 'none'"
 )
 STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
           "/app.js": ("app.js", "text/javascript; charset=utf-8"),
           "/graph.js": ("graph.js", "text/javascript; charset=utf-8"),
+          "/hub.js": ("hub.js", "text/javascript; charset=utf-8"),
           "/icon.svg": ("icon.svg", "image/svg+xml"),
-          "/app.css": ("app.css", "text/css; charset=utf-8")}
+          "/app.css": ("app.css", "text/css; charset=utf-8"),
+          "/sw.js": ("sw.js", "text/javascript; charset=utf-8"),
+          "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
+          "/icon-192.png": ("icon-192.png", "image/png"),
+          "/icon-512.png": ("icon-512.png", "image/png"),
+          "/icon-maskable.png": ("icon-maskable.png", "image/png"),
+          "/apple-touch-icon.png": ("apple-touch-icon.png", "image/png")}
 
 
 class UsageError(ValueError):
@@ -70,10 +81,11 @@ def _int(params: dict, name: str, default: int, low: int, high: int) -> int:
 
 
 MAX_IMPACT_FILES = 200
+REF_RE = re.compile(r"^(?!-)[A-Za-z0-9._/@^~+-]{1,200}$")  # a branch, tag or sha; never an option
 
 
 def _str(params: dict, name: str, required: bool = False, limit: int = 2000) -> str | None:
-    value = params.get(name, [None])[0]
+    value = (params.get(name) or [None])[0]
     if value is not None:
         value = value.strip()
     if required and not value:
@@ -101,6 +113,10 @@ class App:
         self.vectors = Path(vectors) if vectors else base / "vectors.db"
         self.history = base / "history.db"
         self._atlas_cache: dict[tuple, dict] = {}
+        self._reach_cache: dict[str, tuple[str, dict]] = {}  # repo -> (newest indexed_at, summary)
+        self._jobs: dict[tuple, dict] = {}  # review jobs, newest last
+        self._jobs_lock = threading.Lock()
+        self._review_slot = threading.Semaphore(1)  # one review indexes at a time
 
     def _graph(self) -> Graph:
         return Graph.open_readonly(self.db)
@@ -470,12 +486,178 @@ class App:
             live = {"run": latest["run"], "hosts": hosts, "runs": runs}
         return {"assets": sorted(assets, key=lambda a: a["key"]), "live": live}
 
+    # ---------- posture: the whole store as one exposure picture ----------
+    def _repo_reach(self, graph: Graph, repo: str) -> dict | None:
+        """One repository's reach, folded to what the radar draws. Cached per repository on its
+        newest indexed_at, so a save in one repository recomputes only that one."""
+        from phrour_repograph.bridge import BridgeError, build_reach
+
+        stamp = graph.conn.execute("SELECT MAX(indexed_at) FROM files WHERE repo = ?", (repo,)).fetchone()[0] or ""
+        hit = self._reach_cache.get(repo)
+        if hit and hit[0] == stamp:
+            return hit[1]
+        try:
+            doc = build_reach(graph, repo, max_depth=8)
+        except BridgeError:
+            return None
+        chains: dict[str, int] = {}
+        for start in doc.get("starts", []):
+            for chain in start.get("chains", []) or []:
+                chains[chain.get("package", "")] = chains.get(chain.get("package", ""), 0) + 1
+        summary = {
+            "repo": repo,
+            "starts": len(doc.get("starts", [])),
+            "packages": [
+                {"key": p["key"], "name": p["name"], "evidence": p.get("evidence") or "not-imported",
+                 "uses": len(p.get("uses") or []), "importers": len(p.get("importers") or [])}
+                for p in doc.get("packages", [])
+            ],
+        }
+        self._reach_cache[repo] = (stamp, summary)
+        return summary
+
+    def api_posture(self, params: dict) -> dict:
+        """Per repository: entry points and each package's closest evidence to them; advisories on
+        those packages; host status; event counts for the last 24 hours. Read-only."""
+        from phrour_repograph.history import parse_since
+        from phrour_repograph.observe import ObservationStore, host_status
+
+        started = time.monotonic()
+        graph = self._graph()
+        try:
+            repos = [r for r in graph.stats()["repos"] if r]
+            only = _str(params, "repo")
+            rows = [row for repo in repos if not only or repo == only
+                    if (row := self._repo_reach(graph, repo)) is not None]
+            vulnerable: dict[str, list[str]] = {}
+            for node in graph.query(kind="vulnerability", limit=MAX_LIMIT):
+                for item in graph.neighbors(node["key"], "out", kinds=["affects"]):
+                    if item.get("node"):
+                        vulnerable.setdefault(item["node"]["key"], []).append(node["name"])
+        finally:
+            graph.close()
+        hosts = {"up": 0, "down": 0, "total": 0, "down_names": []}
+        if self.observations.exists():
+            store = ObservationStore(self.observations, readonly=True)
+            try:
+                for host in host_status(store.latest()["observations"]):
+                    hosts["total"] += 1
+                    # Anything but "up" (no-answer, denied, unknown) is a host that did not answer.
+                    if host["status"] == "up":
+                        hosts["up"] += 1
+                    else:
+                        hosts["down"] += 1
+                        hosts["down_names"].append(host.get("name") or host["target"])
+            finally:
+                store.close()
+        events = {"critical": 0, "high": 0, "medium": 0, "low": 0, "info": 0}
+        if self.history.exists():
+            hist = self._history()
+            try:
+                for event in hist.events(since=parse_since("24h"), limit=1000):
+                    events[event["severity"]] = events.get(event["severity"], 0) + 1
+            finally:
+                hist.close()
+        for row in rows:
+            for package in row["packages"]:
+                package["advisories"] = vulnerable.get(package["key"], [])
+        return {"repos": rows, "hosts": hosts, "events_24h": events,
+                "ms": int((time.monotonic() - started) * 1000)}
+
+    # ---------- review from the page ----------
+    def _git_root(self, repo: str) -> Path:
+        graph = self._graph()
+        try:
+            roots = graph.repo_roots(repo)
+        finally:
+            graph.close()
+        for root in roots:
+            if (Path(root) / ".git").exists():
+                return Path(root)
+        raise UsageError(f"{repo} has no git working tree on this machine")
+
+    def api_refs(self, params: dict) -> dict:
+        """Branches of one repository, newest commit first, for the review pickers. Runs read-only git."""
+        import subprocess
+
+        repo = _str(params, "repo", required=True)
+        root = self._git_root(repo)
+        fmt = "%(refname:short)%09%(committerdate:iso-strict)%09%(subject)"
+        out = subprocess.run(
+            ["git", "-C", str(root), "for-each-ref", "--sort=-committerdate", "--count=60", f"--format={fmt}",
+             "refs/heads", "refs/remotes"], capture_output=True, text=True, check=False,
+        )
+        if out.returncode != 0:
+            raise UsageError("git for-each-ref failed: " + out.stderr.strip()[:200])
+        current = subprocess.run(["git", "-C", str(root), "branch", "--show-current"],
+                                 capture_output=True, text=True, check=False).stdout.strip()
+        refs = []
+        for line in out.stdout.splitlines():
+            name, when, subject = (line.split("\t", 2) + ["", ""])[:3]
+            if name.endswith("/HEAD") or name == "origin":
+                continue
+            refs.append({"name": name, "date": when, "subject": subject[:120]})
+        default = next((r["name"] for r in refs if r["name"] in ("origin/main", "main", "origin/master", "master")), None)
+        return {"repo": repo, "current": current, "default": default, "refs": refs}
+
+    def api_review(self, params: dict) -> dict:
+        """Start or poll a `review` of BASE...HEAD. The first call starts a job; later calls with the
+        same arguments return its state. It indexes two commits in a temporary folder and caches
+        the base store under the user cache; it never writes the graph or the work tree."""
+        repo = _str(params, "repo", required=True)
+        base = _str(params, "base", required=True)
+        head = _str(params, "head") or "HEAD"
+        for ref in (base, head):
+            if not REF_RE.match(ref) or ".." in ref:
+                raise UsageError(f"not a plain git ref: {ref!r}")
+        merge_base = (_str(params, "mode") or "pr") == "pr"
+        key = (repo, base, head, merge_base)
+        with self._jobs_lock:
+            job = self._jobs.get(key)
+            if job is None or (job["state"] in ("done", "error") and _str(params, "rerun") == "1"):
+                root = self._git_root(repo)
+                job = {"state": "queued", "started": time.time(), "repo": repo, "base": base, "head": head}
+                self._jobs[key] = job
+                while len(self._jobs) > 12:
+                    self._jobs.pop(next(iter(self._jobs)))
+                threading.Thread(target=self._run_review, args=(job, root, merge_base), daemon=True).start()
+        view = {k: v for k, v in job.items() if k != "_review"}
+        view["elapsed"] = round(time.time() - job["started"], 1)
+        return view
+
+    def _run_review(self, job: dict, root: Path, merge_base: bool) -> None:
+        from phrour_repograph.review import ReviewError, default_cache, run_review, to_markdown
+        from phrour_repograph.trust import TrustConfigError, load_trust
+
+        with self._review_slot:
+            job["state"] = "running"
+            try:
+                review = run_review(root, job["base"] + ("..." if merge_base else ""), job["head"],
+                                    trust=load_trust(None, []), repo=job["repo"], cache=default_cache())
+                job["result"] = review.to_dict()
+                job["markdown"] = to_markdown(review)
+                job["state"] = "done"
+            except (ReviewError, TrustConfigError, ValueError, OSError) as exc:
+                job["error"] = str(exc)[:500]
+                job["state"] = "error"
+            except Exception as exc:  # noqa: BLE001 - the page gets a message, the log gets the detail
+                sys.stderr.write(f"serve-ui: review failed: {exc!r}\n")
+                job["error"] = "review failed, see the server log"
+                job["state"] = "error"
+
     def api_repos(self, params: dict) -> dict:
         graph = self._graph()
         try:
             return {"repos": graph.stats()["repos"]}
         finally:
             graph.close()
+
+
+def _warm(app: App) -> None:
+    try:
+        app.api_posture({})
+    except Exception as exc:  # noqa: BLE001 - a cold cache is not an error
+        sys.stderr.write(f"serve-ui: posture warm-up skipped: {exc!r}\n")
 
 
 def _file_sha(path: Path) -> str:
@@ -570,6 +752,8 @@ def build_server(db: str | Path, host: str = "127.0.0.1", port: int = 8765,
     app = App(db, observations, vectors)
     allowed = {"localhost", "127.0.0.1", "[::1]"} | {h.strip().lower() for h in (allow_hosts or []) if h.strip()}
     server = ThreadingHTTPServer((bind, port), make_handler(app, allowed))
+    # The radar's first answer folds every repository (seconds on a large store): start it now.
+    threading.Thread(target=_warm, args=(app,), daemon=True).start()
     server.daemon_threads = True
     return server
 

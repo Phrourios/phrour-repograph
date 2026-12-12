@@ -1,0 +1,26 @@
+{
+  "name": "PhrourRepograph",
+  "short_name": "Repograph",
+  "description": "Live security graph of your code, its entry points, its packages and your network.",
+  "id": "/",
+  "start_url": "/#brief",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone"],
+  "orientation": "any",
+  "background_color": "#0b1012",
+  "theme_color": "#0b1012",
+  "categories": ["security", "developer", "utilities"],
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ],
+  "shortcuts": [
+    { "name": "Brief", "url": "/#brief", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Changes", "url": "/#changes", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Review a branch", "url": "/#review", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Atlas", "url": "/#atlas", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

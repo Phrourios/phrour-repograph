@@ -47,7 +47,7 @@ const EDGE = {
 const edgeOf = (k) => EDGE[k] || { color: "#7d8f93", label: k };
 const DEFAULT_EDGES = new Set(["member", "imports", "calls", "handles", "detects", "defines", "affects", "exposes"]);
 const SEC = new Set(["rule", "control", "identity", "vulnerability", "service", "endpoint", "technique"]);
-const EVIDENCE_RANK = { "endpoint-call": 0, "entrypoint-call": 1, "endpoint-reference": 2, "entrypoint-reference": 3, called: 4, imported: 5, "test-only": 6, "not-imported": 7 };
+const EVIDENCE_RANK = { "endpoint-call": 0, "entrypoint-call": 1, "endpoint-reference": 2, "entrypoint-reference": 3, "endpoint-import": 3.5, "entrypoint-import": 3.6, called: 4, imported: 5, "test-only": 6, "not-imported": 7 };
 
 // ---------- helpers ----------
 function el(tag, attrs, ...kids) {
@@ -57,6 +57,8 @@ function el(tag, attrs, ...kids) {
     if (k === "class") node.className = v;
     else if (k === "bg") node.style.background = v;
     else if (k === "fg") node.style.color = v;
+    // CSS custom properties through the CSSOM: the CSP refuses style attributes.
+    else if (k === "css") for (const [p, val] of Object.entries(v)) node.style.setProperty(p, val);
     else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
     else node.setAttribute(k, v === true ? "" : v);
   }
@@ -106,6 +108,9 @@ async function api(route, params) {
   const res = await fetch("/api/" + route + (qs ? "?" + qs : ""), { headers: { Accept: "application/json" } });
   const data = await res.json().catch(() => ({ error: "bad response" }));
   if (!res.ok) throw new Error(data.error || res.statusText);
+  // The service worker answered from its saved copy: say so once, so nobody mistakes it for live data.
+  if (res.headers.get("X-RG-Offline") && !api.warned) { api.warned = true; toast("Offline: showing the last saved copy."); }
+  else if (!res.headers.get("X-RG-Offline")) api.warned = false;
   return data;
 }
 const store = {
@@ -144,6 +149,8 @@ const state = {
   expanded: new Map(), feed: [], baseline: null,
 };
 const loaders = {};
+// Rail order; the number keys follow it.
+const VIEW_ORDER = ["brief", "changes", "atlas", "review", "paths", "impact", "network", "overview"];
 // The hash is "#view" or "#view/<node key>": a link that opens one node can be shared.
 function parseHash() {
   const raw = (location.hash || "").slice(1), cut = raw.indexOf("/");
@@ -599,6 +606,9 @@ async function loadPaths() {
     fill(sel, ...repos.map((r) => el("option", { value: r }, `${shortRepo(r)}${depCount.get(r) ? " · " + depCount.get(r) + " dep links" : ""}`)));
     sel.value = pathsState.repo || state.scope || repos[0] || "";
   }
+  // Another view (the Brief radar, the palette) can ask for one package: pathsState.want.
+  const want = pathsState.want;
+  if (want) { pathsState.want = null; sel.value = want.repo; await loadReach(want.repo, want.key); return; }
   if (pathsState.repo !== sel.value || !pathsState.reach) await loadReach(sel.value);
 }
 loaders.paths = loadPaths;
@@ -954,7 +964,8 @@ function markWatched() {
 }
 function eventIsNew(e) { return changes.seen != null && e.id > changes.seen; }
 async function loadChanges() {
-  const params = { severity: changes.min, repo: state.scope, limit: 400 };
+  // All severities come back: the tiles count the whole range, the list shows changes.min and up.
+  const params = { severity: "info", repo: state.scope, limit: 400 };
   if (changes.range === "new" && changes.seen != null) params.after = changes.seen;
   else if (changes.range === "24h" || changes.range === "7d") params.since = changes.range;
   if (changes.watchOnly) params.watch = watch.list.map((w) => w.key.startsWith("repo:") ? w.key.slice(5) : w.key);
@@ -963,6 +974,8 @@ async function loadChanges() {
       api("changes", params, true),
       api("changes", { since: "7d", limit: 1000, snapshots: 0, repo: state.scope }),
     ]);
+    const keep = SEV.slice(0, SEV.indexOf(changes.min) + 1);
+    d.all = d.events; d.events = d.all.filter((e) => keep.includes(e.severity));
     changes.data = d; changes.newest = d.newest;
     // A first visit has no mark yet: show the backlog as "recent", and count new events from now on.
     changes.firstVisit = changes.seen == null;
@@ -984,9 +997,10 @@ function renderChanges(d, week) {
     : "No history yet.";
   if (changes.firstVisit && d.recording) $("ch-meta").textContent += " · new events count from this visit";
   const counts = Object.fromEntries(SEV.map((s) => [s, 0]));
-  for (const e of d.events) counts[e.severity]++;
+  for (const e of d.all || d.events) counts[e.severity]++;
   fill($("ch-sev"), ...SEV.map((s) => {
-    const t = el("div", { class: "sev" + (counts[s] ? "" : " zero"), role: "button", tabindex: 0, "aria-pressed": String(changes.min === s && s !== "info"),
+    const t = el("button", { type: "button", class: "sev" + (counts[s] ? "" : " zero"), "aria-pressed": String(changes.min === s && s !== "info"),
+      title: s === "info" ? "Show every event" : `Show ${s} and worse`,
       onclick: () => { changes.min = changes.min === s ? "info" : s; store.set("chMin", changes.min); loadChanges(); } },
       el("b", {}, fmt(counts[s])), el("span", {}, s));
     t.style.setProperty("--c", SEV_COLOR[s]); return t;
@@ -1157,6 +1171,7 @@ async function pulse() {
     if (!prev) return;
     if (p.graph !== prev.graph) {
       flash();
+      window.dispatchEvent(new CustomEvent("rg:graph"));
       if (state.atlas) {
         const diff = await loadAtlas(true);
         if (diff && (diff.added.length || diff.removed.length || diff.edgesAdded || diff.edgesRemoved)) {
@@ -1170,6 +1185,7 @@ async function pulse() {
     if (p.event && p.event !== prev.event) {
       const fresh = await api("changes", { after: prev.event || 0, limit: 50, snapshots: 0 }).catch(() => null);
       if (fresh && fresh.events.length) {
+        window.dispatchEvent(new CustomEvent("rg:events", { detail: fresh.events }));
         const worst = fresh.events.reduce((w, e) => (SEV.indexOf(e.severity) < SEV.indexOf(w.severity) ? e : w));
         for (const e of fresh.events.slice(0, 6).reverse()) feedPush(e.severity === "info" ? "muted" : "", e.title);
         if (SEV.indexOf(worst.severity) <= 2) toast(`${worst.severity.toUpperCase()}: ${worst.title}${fresh.events.length > 1 ? ` (+${fresh.events.length - 1} more)` : ""}`, worst.severity === "medium");
@@ -1225,17 +1241,18 @@ document.addEventListener("keydown", (ev) => {
   if (ev.key === " " && state.view === "atlas") { ev.preventDefault(); toggleFreeze(); }
   if (ev.key === "+" || ev.key === "=") g && g.zoomBy(1.3);
   if (ev.key === "-") g && g.zoomBy(1 / 1.3);
-  const n = Number(ev.key); if (n >= 1 && n <= 6) show(["changes", "atlas", "overview", "paths", "impact", "network"][n - 1]);
+  const n = Number(ev.key); if (n >= 1 && n <= VIEW_ORDER.length) show(VIEW_ORDER[n - 1]);
 });
 
 // ---------- start ----------
-(async () => {
+// After every script has run (hub.js adds views), so the first show() finds them.
+window.addEventListener("DOMContentLoaded", async () => {
   await loadScopes();
   if (parseHash().view) openHash();
   else {
     await updateBadge();
-    show($("badge").hidden ? "atlas" : "changes");
+    show(startView(!$("badge").hidden));
   }
   pulse();
   if (state.view !== "network") loadNetwork(false).then(() => {}); // warm the map for the feed and tiles
-})();
+});
