@@ -5,6 +5,20 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added (0.3.0 M1-M3, the live layers)
+- `serve-ui`: a standard-library web view over one store. Binds loopback only and refuses any
+  other address, checks the Host header (`--allow-host` for the `tailscale serve` name), answers
+  GET and HEAD only, opens every store read-only, and sends a strict CSP. Views: overview and
+  security lens, graph explorer with a deterministic layout, blast-radius desk, network map,
+  advisories.
+- `observe`: opt-in TCP reachability of the targets in the operator config `[observe]`. One
+  connect per port, nothing sent. A built-in deny list and the operator deny list win over the
+  allow list; no allow list means no probes. Results go to `observations.db`.
+- `embed` and `search --semantic`: a ranked side index in `vectors.db`. The `hash` backend is
+  stdlib and deterministic; `fastembed` comes with the optional `[vectors]` extra. No
+  deterministic command reads the index.
+- The trust config accepts an `[observe]` section.
+
 ### Added (ExploitGraph bridge, 2026-12-11)
 - The Python indexer emits `dependency:pypi:<name>` nodes for third-party top-level imports,
   with a `module --imports--> dependency` edge and a function-level `references` edge for each
@@ -24,6 +38,7 @@ All notable changes to this project are documented here. The format follows
 - `test_python_attribute_through_unknown_alias_emits_nothing`: a use through a third-party
   alias now lands on the dependency node (inferred, 0.6), still never on a guessed module.
 
+## [0.2.0] - 2026-12-11
 ### Fixed (Strix review of PR #29, round 1)
 - `provenance` prints every store-derived value through `printable()`: a crafted exported
   database can no longer put escape or carriage-return bytes into the `file:` or `run:` lines

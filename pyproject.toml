@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "phrour-repograph"
-version = "0.1.3"
+version = "0.2.0"
 description = "Persistent cybersecurity code and infrastructure graph with deterministic queries"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -30,6 +30,8 @@ dependencies = []
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0"]
+# Optional model backend for the semantic side index. The core stays dependency-free.
+vectors = ["fastembed>=0.9"]
 
 [project.scripts]
 phrour-repograph = "phrour_repograph.cli:main"
@@ -42,6 +44,9 @@ Changelog = "https://github.com/Phrourios/phrour-repograph/blob/HEAD/CHANGELOG.m
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"phrour_repograph.ui" = ["*.html", "*.js", "*.css"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

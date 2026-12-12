@@ -244,10 +244,12 @@ def load_toml(path: Path) -> TrustConfig:
         raise TrustConfigError(f"cannot read trust file {path}: {exc}") from exc
     except tomllib.TOMLDecodeError as exc:
         raise TrustConfigError(f"bad TOML in trust file {path}: {exc}") from exc
-    unknown = set(data) - {"trust", "ignore"}
+    # [observe] belongs to phrour_repograph.observe, which parses and validates it.
+    unknown = set(data) - {"trust", "ignore", "observe"}
     if unknown:
         raise TrustConfigError(
-            f"unknown section(s) in {path}: {', '.join(sorted(unknown))}; expected [trust] or [ignore]"
+            f"unknown section(s) in {path}: {', '.join(sorted(unknown))}; "
+            "expected [trust], [ignore] or [observe]"
         )
     trust = data.get("trust", {})
     ignore = data.get("ignore", {})

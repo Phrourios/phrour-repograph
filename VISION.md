@@ -34,7 +34,9 @@ and the identity that calls it. Still SQLite, still no execution, still no model
 ## What it will never do
 
 - Execute the code it analyses.
-- Run a model, an embedding or a ranker inside the answer path.
+- Run a model, an embedding or a ranker inside the answer path. (2026-12-11: an optional
+  semantic side index may rank entry nodes for a person to pick; its output is labelled ranked
+  and no deterministic command reads it. See ROADMAP 0.3.0 M3.)
 - Ship an exploit, a payload or a live sample.
 - Replace a vulnerability scanner or a reachability engine. It gives them a graph.
 - Publish anything off the tailnet, or expose an MCP server beyond loopback stdio.
@@ -64,3 +66,10 @@ and the identity that calls it. Still SQLite, still no execution, still no model
   A run over that budget is a regression.
 - Stability: an ontology change bumps `ONTOLOGY_VERSION` and adds a test. A kind used without a
   bump fails the build.
+
+## Amendments
+
+- 2026-12-11 (operator): 0.3.0 adds two layers beside the deterministic graph. `observe` records
+  live TCP reachability of hosts and ports already in the graph, opt-in and allowlisted, in its
+  own table. The semantic side index ranks entry nodes. Neither feeds `impact`, `paths`,
+  `select-tests` or `export`. Execution of analysed code stays out of scope.
