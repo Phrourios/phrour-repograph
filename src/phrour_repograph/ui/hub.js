@@ -269,7 +269,7 @@ function renderBrief(d) {
     el("span", { class: "muted small" }, `${fmt(d.repos.length)} repositories · ${fmt(starts)} entry points · ${fmt(pk.length)} packages · updated ${clock()}`)));
 
   const card = (title, big, sub, color, action, label) => el("article", { class: "card", css: { "--c": color } },
-    el("h3", {}, title), el("b", { class: "big" }, big), el("p", { class: "muted small" }, sub),
+    el("h2", {}, title), el("b", { class: "big" }, big), el("p", { class: "muted small" }, sub),
     action ? el("button", { type: "button", class: "tool", onclick: action }, label) : null);
   const top = called[0] || near[0];
   fill($("brief-cards"),
@@ -494,11 +494,10 @@ $("pal-q").addEventListener("keydown", (ev) => {
   else if (ev.key === "Enter") { ev.preventDefault(); const a = palette.items[palette.at]; if (a) { closePalette(); a.run(); } }
   else if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); closePalette(); }
 });
-$("palette").addEventListener("click", (ev) => { if (ev.target === $("palette")) closePalette(); });
+$("palette").addEventListener("click", (ev) => { if (ev.target === $("palette")) { closePalette(); sheets.restore(); } });
 $("pal-btn").addEventListener("click", openPalette);
 document.addEventListener("keydown", (ev) => {
   if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "k") { ev.preventDefault(); $("palette").hidden ? openPalette() : closePalette(); }
-  if (ev.key === "Escape" && !$("menu").hidden) closeMenu();
 }, true);
 
 // ---------- menu sheet: scope, mode, install, help (and the only scope control on a phone) ----------
@@ -510,7 +509,7 @@ function syncMenuScope() {
 function openMenu() { sheets.last = document.activeElement; syncMenuScope(); $("menu").hidden = false; $("menu-btn").setAttribute("aria-expanded", "true"); $("menu").querySelector("select").focus(); }
 function closeMenu() { $("menu").hidden = true; $("menu-btn").setAttribute("aria-expanded", "false"); }
 $("menu-btn").addEventListener("click", () => ($("menu").hidden ? openMenu() : closeMenu()));
-$("menu").addEventListener("click", (ev) => { if (ev.target === $("menu")) closeMenu(); });
+$("menu").addEventListener("click", (ev) => { if (ev.target === $("menu")) { closeMenu(); sheets.restore(); } });
 $("menu-scope").addEventListener("change", (ev) => setScope(ev.target.value));
 for (const b of document.querySelectorAll("[data-set-mode]")) b.addEventListener("click", () => {
   mode.set(b.dataset.setMode); $("mode-pick").hidden = true;
