@@ -5,6 +5,32 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Fixed (UI audit, 2026-12-12)
+- Evidence badges flew out of place in Attack paths (over the filter chips, the title and the
+  canvas corner). Cause: the 0.4 rail counter reused the class `.badge` with `position: absolute`.
+  It is now `.rail-badge`. The package list wrapper reused the Changes card class `.ev`; it is now
+  `.pkg-ev`.
+- Impact opened with an empty repository box when the scope was "All repositories"; it now picks
+  the largest repository, and the empty repository key no longer appears in the list.
+- Changes said "Nothing new since your last visit" above a list of events on a first visit. A
+  first visit now reads "Recent changes" and says that new events count from this visit.
+- The atlas fitted nodes under its toolbar and legend; `fit` now uses their real heights.
+- Overview: 8 tiles in a 7-column grid left one tile alone on a second row; now 4 by 2.
+- `/api/impact` refused a long file list (the 2,000-character parameter limit); `files` now takes
+  up to 30,000 characters and at most 200 paths.
+
+### Added (UI)
+- Impact: "Files from the last change" fills in the files of the newest recorded edit to the
+  repository and walks the graph. New API `/api/lastchange?repo=`; deleted files are left out,
+  since they have no blast radius.
+- Keyboard: `?` (or the top bar button) lists the shortcuts; `j`/`k` move through Changes,
+  `Enter` opens the selected event, `s` watches it.
+- Deep links: `#view/<node key>` opens that node; the address bar follows the inspector.
+
+### Changed (UI)
+- Section labels are sentence case without wide tracking; the primary button has no gradient or
+  glow.
+
 ### Added (0.5.0, `review`: the graph comes to the reviewer)
 - `review [BASE..HEAD | BASE...HEAD | BASE]`: exports both commits with `git archive`, indexes
   them into throwaway stores under one repository key, and ranks the difference with the

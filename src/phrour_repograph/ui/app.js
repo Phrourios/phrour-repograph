@@ -144,6 +144,18 @@ const state = {
   expanded: new Map(), feed: [], baseline: null,
 };
 const loaders = {};
+// The hash is "#view" or "#view/<node key>": a link that opens one node can be shared.
+function parseHash() {
+  const raw = (location.hash || "").slice(1), cut = raw.indexOf("/");
+  if (cut < 0) return { view: raw, key: null };
+  let key = null;
+  try { key = decodeURIComponent(raw.slice(cut + 1)) || null; } catch { key = null; }
+  return { view: raw.slice(0, cut), key };
+}
+function setHash(view, key) {
+  const want = "#" + view + (key ? "/" + encodeURIComponent(key) : "");
+  if (location.hash !== want) history.replaceState(null, "", want);
+}
 function show(view) {
   if (!document.getElementById(view)) view = "atlas";
   if (state.view !== view && !inspector.hidden) closeInspector();
@@ -151,13 +163,18 @@ function show(view) {
   state.view = view;
   document.querySelectorAll(".rail button").forEach((b) => b.classList.toggle("on", b.dataset.view === view));
   document.querySelectorAll(".view").forEach((p) => p.classList.toggle("on", p.id === view));
-  if (location.hash !== "#" + view) history.replaceState(null, "", "#" + view);
+  if (parseHash().view !== view) setHash(view);
   loaders[view] && loaders[view]();
   for (const g of Object.values(views)) g && g.resize();
 }
 const views = {};
 document.querySelectorAll(".rail button").forEach((b) => b.addEventListener("click", () => show(b.dataset.view)));
-window.addEventListener("hashchange", () => show(location.hash.slice(1)));
+window.addEventListener("hashchange", () => openHash());
+function openHash() {
+  const { view, key } = parseHash();
+  show(view || "atlas");
+  if (key) state.view === "atlas" ? revealInAtlas(key) : openInspector(key, state.view);
+}
 window.addEventListener("resize", () => { for (const g of Object.values(views)) g && g.resize(); });
 
 // ---------- atlas ----------
@@ -280,7 +297,16 @@ function renderEdgeChips() {
   for (const sub of state.expanded.values()) for (const n of sub.nodes) present.add(n.kind);
   fill($("legend"), ...Object.keys(KIND).filter((k) => present.has(k)).map(legendItem),
     el("span", { class: "muted" }, "dashed = inferred · ring = security"));
+  atlasInsets();
 }
+// Fit the graph between the toolbar and the legend, so no node starts under a panel.
+function atlasInsets() {
+  const tl = document.querySelector("#atlas .hud.tl"), lg = $("legend");
+  if (!tl || !lg || !views.atlas) return;
+  views.atlas.o.topInset = tl.offsetTop + tl.offsetHeight + 8;
+  views.atlas.o.bottomInset = lg.offsetHeight ? lg.offsetHeight + 14 : 0;
+}
+window.addEventListener("resize", atlasInsets);
 function pressed(id, on) { $(id).setAttribute("aria-pressed", String(on)); }
 $("t-inferred").addEventListener("click", () => {
   state.inferred = !state.inferred; store.set("inferred", state.inferred); pressed("t-inferred", state.inferred);
@@ -367,9 +393,10 @@ function setCover() {
   }
 }
 new MutationObserver(setCover).observe(inspector, { attributes: true, attributeFilter: ["hidden"] });
-function closeInspector() { inspector.hidden = true; views.atlas.select(null); views.atlas.focusOn(null); }
+function closeInspector() { inspector.hidden = true; views.atlas.select(null); views.atlas.focusOn(null); setHash(state.view); }
 async function openInspector(key, from) {
   inspector.hidden = false;
+  setHash(state.view, key);
   setCover();
   const body = $("insp-body");
   fill(body, el("div", { class: "loading" }, el("span", { class: "spinner" })));
@@ -613,7 +640,7 @@ function renderPaths(focusKey) {
     const v = vulnFor(p.key);
     const li = el("li", { class: "pkg" + (v.length ? " vuln" : "") + (pathsState.pkg === p.key ? " on" : ""), "data-key": p.key, onclick: () => drawPackage(p.key) },
       el("span", { class: "nm" }, p.name),
-      el("span", { class: "ev" }, v.length ? el("span", { class: "badge vuln" }, `${v.length} advisory`) : null, " ", el("span", { class: "badge " + p.evidence }, p.evidence)),
+      el("span", { class: "pkg-ev" }, v.length ? el("span", { class: "badge vuln" }, `${v.length} advisory`) : null, " ", el("span", { class: "badge " + p.evidence }, p.evidence)),
       el("span", { class: "sub" }, `${fmt(p.chains_total)} chain(s) · ${fmt(p.importers.length)} importer(s) · ${fmt((p.uses || []).length)} use(s) · mapping ${p.mapping.provenance}${p.mapping.provenance === "inferred" ? " " + p.mapping.confidence : ""}`));
     return li;
   }));
@@ -714,9 +741,26 @@ async function loadImpactRepos() {
   const sel = $("impact-repo");
   if (sel.options.length) return;
   if (!state.stats) await loadScopes();
-  fill(sel, ...Object.keys(state.stats.repos || {}).sort().map((r) => el("option", { value: r }, r)));
-  if (state.scope) sel.value = state.scope;
+  const repos = state.stats.repos || {};
+  const names = Object.keys(repos).filter(Boolean).sort();
+  fill(sel, ...names.map((r) => el("option", { value: r }, shortRepo(r))));
+  // "All repositories" is scope "": no option has that value, so fall back to the largest repository.
+  const largest = names.slice().sort((a, b) => (repos[b].files || 0) - (repos[a].files || 0))[0];
+  sel.value = state.scope && repos[state.scope] ? state.scope : largest || "";
 }
+$("impact-last").addEventListener("click", async () => {
+  const btn = $("impact-last"), repo = $("impact-repo").value;
+  if (!repo) return;
+  btn.disabled = true;
+  try {
+    const d = await api("lastchange", { repo });
+    if (!d.files.length) { toast("No recorded edit to this repository yet. It appears after the next record that sees an added or changed file."); return; }
+    $("impact-files").value = d.files.join("\n");
+    toast(`${d.files.length} file(s) from snapshot #${d.snapshot}, ${ago(d.taken)}`, true);
+    runImpact();
+  } catch (e) { toast("Could not read the last change: " + e.message); }
+  finally { btn.disabled = false; }
+});
 loaders.impact = loadImpactRepos;
 $("impact-depth").addEventListener("input", (ev) => { $("impact-depth-out").textContent = ev.target.value; });
 $("impact-form").addEventListener("submit", (ev) => { ev.preventDefault(); runImpact(); });
@@ -920,6 +964,8 @@ async function loadChanges() {
       api("changes", { since: "7d", limit: 1000, snapshots: 0, repo: state.scope }),
     ]);
     changes.data = d; changes.newest = d.newest;
+    // A first visit has no mark yet: show the backlog as "recent", and count new events from now on.
+    changes.firstVisit = changes.seen == null;
     if (changes.seen == null) { changes.seen = d.newest; store.set("seenEvent", d.newest); }
     renderChanges(d, week.events);
   } catch (e) { toast("Changes: " + e.message); }
@@ -930,10 +976,13 @@ function renderChanges(d, week) {
   for (const b of document.querySelectorAll("#ch-min button")) b.classList.toggle("on", b.dataset.min === changes.min);
   pressed("ch-watch", changes.watchOnly);
   const unseen = d.events.filter(eventIsNew).length;
-  $("ch-title").textContent = changes.range === "new" ? (unseen ? `${fmt(unseen)} new since your last visit` : "Nothing new since your last visit") : "Changes";
+  $("ch-title").textContent = changes.range !== "new" ? "Changes"
+    : changes.firstVisit ? (d.events.length ? "Recent changes" : "No changes recorded yet")
+    : unseen ? `${fmt(unseen)} new since your last visit` : "Nothing new since your last visit";
   $("ch-meta").textContent = d.recording
     ? `history.db · ${fmt(d.snapshots.length)} recent snapshot(s) · last check ${d.checked ? ago(d.checked) : "never"}${state.scope ? " · " + shortRepo(state.scope) : ""}`
     : "No history yet.";
+  if (changes.firstVisit && d.recording) $("ch-meta").textContent += " · new events count from this visit";
   const counts = Object.fromEntries(SEV.map((s) => [s, 0]));
   for (const e of d.events) counts[e.severity]++;
   fill($("ch-sev"), ...SEV.map((s) => {
@@ -1146,11 +1195,31 @@ setInterval(pulse, 5000);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") pulse(); });
 
 // ---------- keys ----------
+function toggleHelp(on) { $("help").hidden = on === undefined ? !$("help").hidden : !on; }
+$("help-btn").addEventListener("click", () => toggleHelp(true));
+$("help").addEventListener("click", (ev) => { if (ev.target === $("help")) toggleHelp(false); });
+// j/k walk the Changes list; Enter takes the event's first action; s toggles its watch star.
+function moveEvent(step) {
+  const list = [...document.querySelectorAll("#ch-list .ev")];
+  if (!list.length) return;
+  const at = list.findIndex((x) => x.classList.contains("cur"));
+  const next = list[Math.max(0, Math.min(list.length - 1, at < 0 ? 0 : at + step))];
+  list.forEach((x) => x.classList.toggle("cur", x === next));
+  next.scrollIntoView({ block: "nearest" });
+}
 document.addEventListener("keydown", (ev) => {
   const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
   if (ev.key === "/" && !typing) { ev.preventDefault(); q.focus(); q.select(); return; }
-  if (ev.key === "Escape") { if (!results.hidden) results.hidden = true; else closeInspector(); return; }
+  if (ev.key === "Escape") { if (!$("help").hidden) toggleHelp(false); else if (!results.hidden) results.hidden = true; else closeInspector(); return; }
   if (typing || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+  if (ev.key === "?") { ev.preventDefault(); toggleHelp(); return; }
+  if (state.view === "changes") {
+    const cur = document.querySelector("#ch-list .ev.cur");
+    if (ev.key === "j" || ev.key === "ArrowDown") { ev.preventDefault(); moveEvent(1); return; }
+    if (ev.key === "k" || ev.key === "ArrowUp") { ev.preventDefault(); moveEvent(-1); return; }
+    if (ev.key === "Enter" && cur) { const b = cur.querySelector(".act button:not(.st)"); if (b) { ev.preventDefault(); b.click(); } return; }
+    if (ev.key === "s" && cur) { const b = cur.querySelector(".act button.st"); if (b) b.click(); return; }
+  }
   const g = views[state.view];
   if (ev.key === "f" && g) g.fit();
   if (ev.key === " " && state.view === "atlas") { ev.preventDefault(); toggleFreeze(); }
@@ -1162,12 +1231,11 @@ document.addEventListener("keydown", (ev) => {
 // ---------- start ----------
 (async () => {
   await loadScopes();
-  let landing = (location.hash || "").slice(1);
-  if (!landing) {
+  if (parseHash().view) openHash();
+  else {
     await updateBadge();
-    landing = $("badge").hidden ? "atlas" : "changes";
+    show($("badge").hidden ? "atlas" : "changes");
   }
-  show(landing);
   pulse();
   if (state.view !== "network") loadNetwork(false).then(() => {}); // warm the map for the feed and tiles
 })();

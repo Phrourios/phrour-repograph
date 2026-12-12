@@ -69,13 +69,16 @@ def _int(params: dict, name: str, default: int, low: int, high: int) -> int:
     return value
 
 
-def _str(params: dict, name: str, required: bool = False) -> str | None:
+MAX_IMPACT_FILES = 200
+
+
+def _str(params: dict, name: str, required: bool = False, limit: int = 2000) -> str | None:
     value = params.get(name, [None])[0]
     if value is not None:
         value = value.strip()
     if required and not value:
         raise UsageError(f"{name} is required")
-    if value and len(value) > 2000:
+    if value and len(value) > limit:
         raise UsageError(f"{name} is too long")
     return value or None
 
@@ -204,6 +207,17 @@ class App:
         store = self._history()
         try:
             return {"hours": hours, "owners": store.recent_owners(parse_since(f"{hours}h"))}
+        finally:
+            store.close()
+
+    def api_lastchange(self, params: dict) -> dict:
+        """The files the newest recorded change to one repository touched: the Impact shortcut."""
+        repo = _str(params, "repo", required=True)
+        if not self.history.exists():
+            return {"snapshot": None, "taken": None, "files": []}
+        store = self._history()
+        try:
+            return store.last_changed_files(repo)
         finally:
             store.close()
 
@@ -374,7 +388,11 @@ class App:
 
     def api_impact(self, params: dict) -> dict:
         repo = _str(params, "repo", required=True)
-        files = [item for item in (_str(params, "files", required=True) or "").replace("\n", ",").split(",") if item.strip()]
+        # A change set can name many files: a longer limit here, and a cap on the count.
+        raw = _str(params, "files", required=True, limit=30000) or ""
+        files = [item for item in raw.replace("\n", ",").split(",") if item.strip()]
+        if len(files) > MAX_IMPACT_FILES:
+            raise UsageError(f"at most {MAX_IMPACT_FILES} files per walk; got {len(files)}")
         depth = _int(params, "depth", 2, 1, 5)
         graph = self._graph()
         try:

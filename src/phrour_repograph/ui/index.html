@@ -30,10 +30,11 @@
   <button type="button" id="live" class="live" title="Live: the page polls the store every 5 seconds">
     <span class="beat"></span><span id="live-text">connecting</span>
   </button>
+  <button type="button" id="help-btn" class="help-btn" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"><kbd>?</kbd></button>
 </header>
 
 <nav class="rail" aria-label="Views">
-  <button data-view="changes"><svg viewBox="0 0 24 24"><path d="M12 3v3M12 18v3M4.6 6.6l2.1 2.1M17.3 15.3l2.1 2.1M3 12h3M18 12h3"/><circle cx="12" cy="12" r="4"/></svg><span>Changes</span><b class="badge" id="badge" hidden></b></button>
+  <button data-view="changes"><svg viewBox="0 0 24 24"><path d="M12 3v3M12 18v3M4.6 6.6l2.1 2.1M17.3 15.3l2.1 2.1M3 12h3M18 12h3"/><circle cx="12" cy="12" r="4"/></svg><span>Changes</span><b class="rail-badge" id="badge" hidden></b></button>
   <button data-view="atlas" class="on"><svg viewBox="0 0 24 24"><circle cx="6" cy="7" r="2.5"/><circle cx="18" cy="6" r="2"/><circle cx="12" cy="17" r="3"/><path d="M8 8l3 7M16.5 7.5 13.5 15M8.4 6.8 16 6"/></svg><span>Atlas</span></button>
   <button data-view="overview"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span>Overview</span></button>
   <button data-view="paths"><svg viewBox="0 0 24 24"><path d="M4 18h4l4-12h4l4 6"/><circle cx="4" cy="18" r="2"/><circle cx="20" cy="12" r="2"/></svg><span>Attack paths</span></button>
@@ -156,10 +157,11 @@
     <div class="side scroll">
       <div class="side-head">
         <h1>Blast radius</h1>
-        <p class="muted small">Changed files in; affected nodes, security nodes and the tests to run out. Rings are hops from the change.</p>
+        <p class="muted small">Give the files a change touches. The graph shows what they reach, the security nodes in reach and the tests to run. Each ring is one hop from the change.</p>
       </div>
       <form id="impact-form" class="form">
         <label>Repository <select id="impact-repo" required></select></label>
+        <button type="button" class="tool" id="impact-last" title="Fill in the files of the newest recorded change to this repository">Files from the last change</button>
         <label>Changed files, one per line <textarea id="impact-files" rows="4" placeholder="src/app/auth.py" required></textarea></label>
         <label class="inline">Depth <input id="impact-depth" type="range" min="1" max="5" value="2"><output id="impact-depth-out">2</output></label>
         <button type="submit" class="primary">Walk the graph</button>
@@ -195,6 +197,24 @@
 </aside>
 
 <div id="toast" class="toast" role="status" hidden></div>
+<div class="help" id="help" role="dialog" aria-modal="true" aria-labelledby="help-title" hidden>
+  <div class="help-card">
+    <h1 id="help-title">Keyboard</h1>
+    <dl>
+      <dt><kbd>/</kbd></dt><dd>Search nodes</dd>
+      <dt><kbd>1</kbd> to <kbd>6</kbd></dt><dd>Changes, Atlas, Overview, Attack paths, Impact, Network</dd>
+      <dt><kbd>j</kbd> <kbd>k</kbd></dt><dd>Next and previous event in Changes</dd>
+      <dt><kbd>Enter</kbd></dt><dd>Open the selected event</dd>
+      <dt><kbd>s</kbd></dt><dd>Watch or stop watching the selected event</dd>
+      <dt><kbd>f</kbd></dt><dd>Fit the graph</dd>
+      <dt><kbd>+</kbd> <kbd>-</kbd></dt><dd>Zoom</dd>
+      <dt><kbd>Space</kbd></dt><dd>Freeze the atlas layout</dd>
+      <dt><kbd>Esc</kbd></dt><dd>Close the panel</dd>
+      <dt><kbd>?</kbd></dt><dd>This list</dd>
+    </dl>
+    <p class="muted small">A link to a selected node opens that node. Copy it from the address bar.</p>
+  </div>
+</div>
 <script src="/graph.js"></script>
 <script src="/app.js"></script>
 </body>
