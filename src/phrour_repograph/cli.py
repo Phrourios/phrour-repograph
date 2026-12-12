@@ -78,7 +78,9 @@ def build_parser() -> argparse.ArgumentParser:
         prog="phrour-repograph",
         description="Persistent cybersecurity code and infrastructure graph.",
     )
-    parser.add_argument("--db", default=DEFAULT_DB, help=f"graph database path (default {DEFAULT_DB})")
+    parser.add_argument(
+        "--db", default=DEFAULT_DB, help="graph database path (default: the per-user store)"
+    )
     parser.add_argument("--version", action="version", version=f"phrour-repograph {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -900,6 +902,12 @@ COMMANDS = {
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if getattr(args, "db", None) == DEFAULT_DB:
+        # One default for every command: the per-user store that `up` and the service use.
+        # A cwd-relative default made `doctor` miss a store the UI was serving.
+        from .up import default_store
+
+        args.db = str(default_store())
     try:
         return COMMANDS[args.command](args)
     except UncheckpointedStore as exc:
