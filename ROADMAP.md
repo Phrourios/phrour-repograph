@@ -158,6 +158,10 @@ changes), a place to look (a view or a message), and an action (a path, a test l
 
 ### 0.5.0: Review desk and one-command start (the maintainer loop)
 
+Status 2026-12-12: `review` done (docs/review.md), watch mode done (PR #7), `up` on `feat/up`.
+The Actions step is documented, not yet run in a live pipeline.
+
+
 - **`review`.** For a branch against its base: changed files, blast radius, new or removed
   endpoints, reach changes, security nodes touched, and the tests to run, as Markdown for a pull
   request comment and as JSON. A Forgejo and GitHub Actions step posts it on every pull request,

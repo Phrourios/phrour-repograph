@@ -363,6 +363,35 @@ def _reach_facts(graph, nodes: dict) -> list[Fact]:
 # ---------- recording ----------
 
 
+def diff_facts(old: dict, new: dict) -> list[tuple[str, object]]:
+    """Raw changes between two fact maps keyed by (what, key): ("+", fact), ("~", fact) or
+    ("-", old row). An old row is anything with ["hash"] (a sqlite Row or a dict)."""
+    changes: list[tuple[str, object]] = []
+    for ident, fact in new.items():
+        before = old.get(ident)
+        if before is None:
+            changes.append(("+", fact))
+        elif before["hash"] != fact.hash:
+            changes.append(("~", fact))
+    for ident, before in old.items():
+        if ident not in new:
+            changes.append(("-", before))
+    return changes
+
+
+def fact_row(fact: Fact) -> dict:
+    """A fact in the shape of a `state` row, for use as the old side of `diff_facts`."""
+    return {"what": fact.what, "key": fact.key, "kind": fact.kind, "repo": fact.repo, "name": fact.name,
+            "path": fact.path, "owner": fact.owner, "hash": fact.hash,
+            "info": json.dumps(fact.info, sort_keys=True)}
+
+
+def rank_changes(changes, old: dict, new: dict) -> list[dict]:
+    """Public name for the event ranking that `record` uses."""
+    return _code_events(changes, old, new)
+
+
+
 def record(graph_path: str | Path, store: HistoryStore, *, observations: str | Path | None = None,
            now: str | None = None) -> dict:
     """Diff the store against the last recorded state; write changes and events. Returns a summary."""
@@ -383,16 +412,7 @@ def record(graph_path: str | Path, store: HistoryStore, *, observations: str | P
     old = {(r["what"], r["key"]): r for r in conn.execute("SELECT * FROM state")}
     new = {(f.what, f.key): f for f in facts}
 
-    changes: list[tuple[str, Fact | sqlite3.Row]] = []
-    for ident, fact in new.items():
-        before = old.get(ident)
-        if before is None:
-            changes.append(("+", fact))
-        elif before["hash"] != fact.hash:
-            changes.append(("~", fact))
-    for ident, before in old.items():
-        if ident not in new:
-            changes.append(("-", before))
+    changes = diff_facts(old, new)
 
     summary = {"snapshot": None, "baseline": baseline, "changes": 0 if baseline else len(changes),
                "events": 0, "observe_events": 0}
