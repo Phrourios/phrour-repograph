@@ -5,6 +5,9 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- UI in Safari: `-webkit-backdrop-filter` on every blurred surface, the Attack paths repository
+  picker no longer zooms on iOS, and the Help and Menu sheets scroll inside the screen on
+  landscape phones.
 - `observe` keeps the newest 200 runs in `observations.db` and prunes the rest with their rows
   (`--keep-runs N`, 0 keeps all). 37 targets every 5 minutes had grown the file without bound.
 - A store on a read-only folder opens immutable in `Graph.open_readonly`, so exports and
