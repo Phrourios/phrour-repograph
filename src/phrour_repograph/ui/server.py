@@ -123,6 +123,7 @@ class App:
         self._jobs: dict[tuple, dict] = {}  # review jobs, newest last
         self._jobs_lock = threading.Lock()
         self._review_slot = threading.Semaphore(1)  # one review indexes at a time
+        self._posture_lock = threading.Lock()  # one fold at a time: the warm-up and a page share it
 
     def _graph(self) -> Graph:
         return Graph.open_readonly(self.db)
@@ -524,7 +525,14 @@ class App:
 
     def api_posture(self, params: dict) -> dict:
         """Per repository: entry points and each package's closest evidence to them; advisories on
-        those packages; host status; event counts for the last 24 hours. Read-only."""
+        those packages; host status; event counts for the last 24 hours. Read-only.
+
+        The fold is serialized: while the start-up warm-up runs, a page request waits for it and
+        then reads the cache, instead of folding every repository a second time."""
+        with self._posture_lock:
+            return self._posture(params)
+
+    def _posture(self, params: dict) -> dict:
         from phrour_repograph.history import parse_since
         from phrour_repograph.observe import ObservationStore, host_status
 

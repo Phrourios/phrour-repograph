@@ -115,8 +115,11 @@ const radar = (() => {
       if (name.length > maxLen) name = name.slice(0, maxLen - 1) + "…";
       const lx = cx + Math.cos(m) * (R + 12), ly = cy + Math.sin(m) * (R + 12);
       ctx.textAlign = Math.cos(m) > 0.25 ? "left" : Math.cos(m) < -0.25 ? "right" : "center";
+      // Pull a name back inside the canvas: on a phone the side sectors reach past the edge.
+      const tw = ctx.measureText(name).width, pad = 4;
+      const left = ctx.textAlign === "left" ? Math.min(lx, w - tw - pad) : ctx.textAlign === "right" ? Math.max(lx, tw + pad) : Math.min(Math.max(lx, tw / 2 + pad), w - tw / 2 - pad);
       ctx.fillStyle = hoverSector === i ? "#e6ecec" : "#6f8285";
-      ctx.fillText(name, lx, ly);
+      ctx.fillText(name, left, ly);
     }
     // The sector the repository list points at
     const li = lit ? sectors.findIndex((s) => s.repo === lit) : -1;
@@ -233,7 +236,12 @@ async function loadBrief() {
   if (!mode.get()) $("mode-pick").hidden = false;
   let d;
   try { d = await api("posture"); } catch (e) {
-    fill($("brief-cards"), el("p", { class: "muted" }, "Could not read the store: " + e.message)); return;
+    const v = $("brief-verdict");
+    v.className = "verdict warn";
+    fill(v, el("span", { class: "dot" }), el("div", {}, el("b", {}, "Could not read the store."),
+      el("span", { class: "muted small" }, e.message),
+      el("button", { type: "button", class: "tool", onclick: () => loadBrief() }, "Try again")));
+    return;
   }
   state.posture = d;
   radar.setData(d.repos);
