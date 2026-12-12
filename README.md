@@ -227,6 +227,20 @@ Events are ranked: a new endpoint or a package that moved closer to an endpoint 
 advisory on a package an endpoint reaches is critical, and a host that stops answering in an
 `observe` run is high. `serve-ui` opens on the Changes view when something is new.
 
+### Review a pull request: `review`
+
+`review` indexes the base and head commits of a change set and reports what the change does to
+the graph: new endpoints, packages that became reachable from one, security nodes in the blast
+radius, and the tests to run. Markdown for a PR comment, or JSON. The work tree is not touched.
+
+```bash
+phrour-repograph review                          # origin/HEAD...HEAD, as the PR page shows it
+phrour-repograph review main...feature --fail-on high --output review.md   # CI: exit 3 on high+
+```
+
+Homelab (5,900 files): 25 s cold, 2 s once the base commit is cached. CI setup and the event
+table: [docs/review.md](docs/review.md).
+
 <!-- mcp-name: io.github.Phrourios/phrour-repograph -->
 
 ## MCP server
