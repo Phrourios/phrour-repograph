@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import socket
 import subprocess
+import sys
 import threading
 import urllib.request
 from pathlib import Path
@@ -22,6 +23,8 @@ from phrour_repograph.up import Up, UpOptions, bind_free_port, default_store, is
 def _private_data_dir(tmp_path_factory, monkeypatch):
     # The default store must never land in the real per-user data dir during a test.
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path_factory.mktemp("xdg-data")))
+    if sys.platform == "win32":
+        monkeypatch.setenv("LOCALAPPDATA", str(tmp_path_factory.mktemp("local-app-data")))
 
 
 def make_repo(root: Path) -> Path:
@@ -40,7 +43,8 @@ def test_once_builds_graph_and_history_in_the_default_store(tmp_path, monkeypatc
     repo = make_repo(tmp_path / "demo")
     assert main(["up", "--once", str(repo)]) == 0
     store = default_store()
-    assert store.parents[2] == Path(os.environ["XDG_DATA_HOME"])
+    data_home = os.environ["LOCALAPPDATA"] if sys.platform == "win32" else os.environ["XDG_DATA_HOME"]
+    assert store.parents[2] == Path(data_home)
     assert f"store: {store}" in capsys.readouterr().out
     assert store.exists() and (store.parent / "history.db").exists()
     graph = Graph.open_readonly(store)
@@ -116,6 +120,7 @@ def test_port_fallback_when_taken():
         held.close()
 
 
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="systemd user units are Linux only")
 def test_print_service(tmp_path, capsys):
     repo = make_repo(tmp_path / "demo")
     db = tmp_path / "graph.db"
