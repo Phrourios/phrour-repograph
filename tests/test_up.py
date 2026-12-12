@@ -13,6 +13,7 @@ import pytest
 
 from phrour_repograph.cli import main
 from phrour_repograph.graph import Graph
+from phrour_repograph.history import HistoryStore
 from phrour_repograph.storelock import writer_lock
 from phrour_repograph.up import Up, UpOptions, bind_free_port, default_store, is_workspace, run_up
 
@@ -203,3 +204,35 @@ def test_observe_every_has_a_floor(tmp_path, capsys):
     repo = make_repo(tmp_path / "r")
     assert main(["--db", str(tmp_path / "g.db"), "up", str(repo), "--once", "--observe-every", "5"]) == 2
     assert "at least 30" in capsys.readouterr().err
+
+
+def _facts(db: Path) -> tuple:
+    graph = Graph.open_readonly(db)
+    try:
+        stats = graph.stats()
+        files = sorted(tuple(row) for row in graph.conn.execute(
+            "SELECT repo, path, sha256, size, indexer, indexed_at FROM files"
+        ))
+        return stats["nodes"], stats["edges"], files
+    finally:
+        graph.close()
+
+
+def _counts(db: Path) -> tuple:
+    store = HistoryStore(db.parent / "history.db")
+    try:
+        return (len(store.snapshots()), len(store.events()),
+                store.conn.execute("SELECT COUNT(*) FROM changes").fetchone()[0])
+    finally:
+        store.close()
+
+
+def test_second_once_writes_no_new_facts(tmp_path):
+    repo = make_repo(tmp_path / "demo")
+    db = tmp_path / "store" / "graph.db"
+    assert main(["up", "--db", str(db), "--once", str(repo)]) == 0
+    first = _facts(db)
+    before = _counts(db)
+    assert main(["up", "--db", str(db), "--once", str(repo)]) == 0
+    assert _facts(db) == first  # no new node, edge or file row
+    assert _counts(db) == before  # one baseline snapshot, no change or event

@@ -16,6 +16,7 @@ import os
 import shlex
 import shutil
 import signal
+import sqlite3
 import sys
 import threading
 import time
@@ -23,7 +24,7 @@ import webbrowser
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .graph import Graph
+from .graph import Graph, StoreVersionError, UntrustedDatabaseError
 from .index import SKIP_DIRS, index_repository
 from .storelock import LockTimeout, writer_lock
 from .trust import TrustConfig
@@ -357,21 +358,33 @@ class Up:
             if not path.is_dir():
                 print(f"{APP}: not a directory: {path}", file=self.err)
                 return 2
-        self.o.db.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            self.o.db.parent.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            print(f"{APP}: cannot create the store folder {self.o.db.parent}: {exc}", file=self.err)
+            return 2
         print(f"store: {self.o.db}", file=self.out, flush=True)
         try:
-            code = self.index()
-            if code or self.stop.is_set():
-                return code
-            self.baseline()
-            if self.o.once or self.stop.is_set():
-                return 0
-            self.live()
-            while not self.stop.wait(0.5):
-                pass
-            return 0
+            return self._run()
+        except (StoreVersionError, UntrustedDatabaseError, sqlite3.Error, OSError) as exc:
+            # A store from another schema, a read-only or corrupt file, a full disk, or a port
+            # that will not bind: say so once and exit non-zero, never a traceback.
+            print(f"{APP}: {exc}", file=self.err)
+            return 2
         finally:
             self.shutdown()
+
+    def _run(self) -> int:
+        code = self.index()
+        if code or self.stop.is_set():
+            return code
+        self.baseline()
+        if self.o.once or self.stop.is_set():
+            return 0
+        self.live()
+        while not self.stop.wait(0.5):
+            pass
+        return 0
 
     def shutdown(self) -> None:
         self.stop.set()

@@ -10,5 +10,6 @@ Project documents. The README is the entry point; these files carry the detail.
 | `exploitgraph-bridge.md` | The reach document and `import-findings`: the contract with ExploitGraph. |
 | `photophore-bridge.md` | `import-observed` and the read-only store access: the contract with Photophore. |
 | `review.md` | `review`: what a pull request does to the graph, and the CI setup. |
+| `operations-promise.md` | Local only: every network egress, what triggers it, and how to turn it off. |
 | `ui.md` | The web UI: Brief, Review, palette, modes, installing it as an app. |
 | `blastradius-alignment.md` | What the BlastRadius project has that our Impact view should adopt. |

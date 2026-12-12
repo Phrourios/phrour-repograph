@@ -38,9 +38,12 @@ saves update the graph and a record every 60 s feeds the Changes view. Ctrl-C st
 - `--open` opens a browser. `--record-every 300` records less often. `--host` binds a
   non-loopback address and prints a warning; prefer `tailscale serve` with `--allow-host`.
 - `up --once` indexes and records the baseline, then exits (for CI).
-- `up --print-service` prints a systemd user unit for the same command; it installs nothing.
+- `up --print-service` prints a systemd user unit for the same command (Linux only); it
+  installs nothing.
 - Embed runs only with the `vectors` extra. Observe runs only when the operator config has
   `[observe]` targets.
+- Local only: no telemetry and no phone-home. Every network egress is opt-in and listed in
+  [`docs/operations-promise.md`](docs/operations-promise.md).
 
 <!-- phrourios:getting-started:start -->
 <!-- phrourios:glance:start -->
@@ -206,10 +209,12 @@ interval, an idle `watch` used 0.28% of one core and 39 MB RSS, and a save reach
 about 2 s (`scripts/bench_watch.py`).
 
 Every command that prints a result takes `--json`. Exit codes: `0` success, `1` a finding the
-caller asked for (no path found, a security node in the impact, an empty lens), `2` a usage
-error. `impact` indexes the target repository before it analyses; pass `--no-index` to analyse
-the database exactly as it is, for read-only use on a snapshot or a mounted database. The other
-commands read the existing database.
+caller asked for (no path found, a security node in the impact, an empty lens), `2` a usage or
+environment error (a bad flag, a store from another schema, a full disk, a port that cannot
+bind). `impact` indexes the target repository before it analyses; pass `--no-index` to analyse
+the database exactly as it is, for read-only use on a snapshot or a mounted database. SQLite
+must be able to create its `-shm` file, so the folder must be writable; on a read-only mount,
+copy the database to a writable folder first. The other commands read the existing database.
 
 ### What changed since you last looked
 

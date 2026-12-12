@@ -30,7 +30,8 @@ prune: drop edges whose endpoints disappeared
 SQLite: meta, nodes, edges, files
     |
     +--> CLI  (init, index, stats, query, trace, paths, impact, select-tests, detections,
-               tests-for, uncovered, lens, export, mcp)
+               tests-for, uncovered, lens, export, mcp; plus up, watch, serve-ui, observe,
+               embed, record, changes, review, reach and import-findings)
     +--> MCP  (stdio JSON-RPC, five read-only tools)
     +--> SEF  (impact --record writes one evidence record)
     +--> bridge (reach --json for ExploitGraph, import-findings back; docs/exploitgraph-bridge.md)
@@ -100,8 +101,9 @@ go to stdout, one JSON object per line. Diagnostics go to stderr. `tools/call` d
 `impact.analyze`, `select_tests.select` and `Graph` reads. The server never indexes, writes or
 executes; that keeps a model-driven caller from changing the store.
 
-Protocol version is `2024-11-05`. Unknown methods return `-32601`. A notification (no `id`) gets
-no reply.
+Protocol versions are `2026-07-28` (stateless) and `2025-11-25` (legacy); `2024-11-05`,
+`2025-03-26` and `2025-06-18` are refused. Unknown methods return `-32601`. A notification
+(no `id`) gets no reply.
 
 ## Determinism
 
