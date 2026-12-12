@@ -169,7 +169,10 @@ function show(view) {
   if (state.view !== view && !inspector.hidden) closeInspector();
   if (state.view === "changes" && view !== "changes") markSeen();
   state.view = view;
-  document.querySelectorAll(".rail button").forEach((b) => b.classList.toggle("on", b.dataset.view === view));
+  document.querySelectorAll(".rail button").forEach((b) => {
+    b.classList.toggle("on", b.dataset.view === view);
+    if (b.dataset.view === view) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+  });
   document.querySelectorAll(".view").forEach((p) => p.classList.toggle("on", p.id === view));
   if (parseHash().view !== view) setHash(view);
   loaders[view] && loaders[view]();
@@ -466,7 +469,8 @@ function navigateTo(key) {
 }
 
 // ---------- search ----------
-const q = $("q"), results = $("results");
+const q = $("q"), results = $("results"), searchStatus = $("search-status");
+function searchOpen(open) { results.hidden = !open; q.setAttribute("aria-expanded", String(open)); }
 let searchMode = "text", searchTimer = null, searchSeq = 0, cursor = -1;
 $("mode").addEventListener("click", () => {
   searchMode = searchMode === "text" ? "semantic" : "text";
@@ -474,38 +478,41 @@ $("mode").addEventListener("click", () => {
   runSearch();
 });
 q.addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(runSearch, searchMode === "semantic" ? 400 : 160); });
-q.addEventListener("focus", () => { if (results.children.length) results.hidden = false; });
+q.addEventListener("focus", () => { if (results.children.length) searchOpen(true); });
 q.addEventListener("keydown", (ev) => {
   const items = [...results.children].filter((li) => li.dataset.key);
   if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
     ev.preventDefault();
     cursor = Math.max(0, Math.min(items.length - 1, cursor + (ev.key === "ArrowDown" ? 1 : -1)));
     items.forEach((li, i) => li.setAttribute("aria-selected", String(i === cursor)));
+    if (items[cursor]) q.setAttribute("aria-activedescendant", items[cursor].id); else q.removeAttribute("aria-activedescendant");
     items[cursor] && items[cursor].scrollIntoView({ block: "nearest" });
   } else if (ev.key === "Enter") {
     ev.preventDefault();
     const pick = items[Math.max(cursor, 0)]; if (pick) choose(pick.dataset.key);
-  } else if (ev.key === "Escape") { results.hidden = true; q.blur(); }
+  } else if (ev.key === "Escape") { searchOpen(false); q.blur(); }
 });
-document.addEventListener("pointerdown", (ev) => { if (!$("search").contains(ev.target)) results.hidden = true; });
+document.addEventListener("pointerdown", (ev) => { if (!$("search").contains(ev.target)) searchOpen(false); });
 async function runSearch() {
   const text = q.value.trim();
   const seq = ++searchSeq;
-  if (!text) { results.hidden = true; fill(results, ); return; }
-  results.hidden = false; cursor = -1;
+  if (!text) { searchOpen(false); fill(results); searchStatus.textContent = ""; return; }
+  searchOpen(true); cursor = -1;
   fill(results, el("li", { class: "muted" }, searchMode === "semantic" ? "Ranking…" : "Searching…"));
   try {
     const data = await api("search", { q: text, mode: searchMode, limit: 30 });
     if (seq !== searchSeq) return;
-    fill(results, ...data.results.map((n) => el("li", { "data-key": n.key, role: "option", onclick: () => choose(n.key) },
+    fill(results, ...data.results.map((n, i) => el("li", { "data-key": n.key, role: "option", id: "res-" + i,
+      "aria-selected": "false", onclick: () => choose(n.key) },
       el("span", { class: "badge", fg: kindOf(n.kind).color }, n.kind),
       el("span", { class: "nm" }, n.name || n.key),
       n.label === "ranked" ? el("span", { class: "score" }, n.score.toFixed(3)) : el("span", {}),
       el("span", { class: "pt" }, (n.path ? n.path + (n.line ? ":" + n.line : "") : n.key) + (n.repo ? "  ·  " + shortRepo(n.repo) : "")))));
     if (!data.results.length) fill(results, el("li", { class: "muted" }, "No match."));
+    searchStatus.textContent = data.results.length ? `${data.results.length} result(s)` : "No match";
   } catch (e) { if (seq === searchSeq) fill(results, el("li", { class: "muted" }, e.message)); }
 }
-function choose(key) { results.hidden = true; q.blur(); revealInAtlas(key); }
+function choose(key) { searchOpen(false); q.removeAttribute("aria-activedescendant"); q.blur(); revealInAtlas(key); }
 
 // ---------- overview ----------
 async function loadOverview() {
@@ -1212,7 +1219,11 @@ setInterval(pulse, 5000);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") pulse(); });
 
 // ---------- keys ----------
-function toggleHelp(on) { $("help").hidden = on === undefined ? !$("help").hidden : !on; }
+function toggleHelp(on) {
+  const open = on === undefined ? $("help").hidden : on;
+  $("help").hidden = !open;
+  if (open) { sheets.last = document.activeElement; $("help-close").focus(); }
+}
 $("help-btn").addEventListener("click", () => toggleHelp(true));
 $("help").addEventListener("click", (ev) => { if (ev.target === $("help")) toggleHelp(false); });
 // j/k walk the Changes list; Enter takes the event's first action; s toggles its watch star.

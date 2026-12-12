@@ -358,7 +358,10 @@ async function loadRefs() {
 $("rv-repo").addEventListener("change", loadRefs);
 $("rv-swap").addEventListener("click", () => { const b = $("rv-base").value; $("rv-base").value = $("rv-head").value; $("rv-head").value = b; });
 for (const b of document.querySelectorAll("#rv-mode button")) b.addEventListener("click", () => {
-  for (const x of document.querySelectorAll("#rv-mode button")) x.classList.toggle("on", x === b);
+  for (const x of document.querySelectorAll("#rv-mode button")) {
+    x.classList.toggle("on", x === b);
+    x.setAttribute("aria-pressed", String(x === b));
+  }
 });
 $("rv-form").addEventListener("submit", (ev) => { ev.preventDefault(); runReview(false); });
 async function runReview(rerun) {
@@ -444,6 +447,7 @@ function actions() {
 }
 function setScope(r) { const s = $("scope"); s.value = r; s.dispatchEvent(new Event("change")); syncMenuScope(); }
 function openPalette() {
+  sheets.last = document.activeElement;
   $("palette").hidden = false; $("pal-q").value = ""; renderPalette(""); $("pal-q").focus();
 }
 function closePalette() { $("palette").hidden = true; }
@@ -498,7 +502,7 @@ function syncMenuScope() {
   if (dst.options.length !== src.options.length) fill(dst, [...src.options].map((o) => el("option", { value: o.value }, o.textContent)));
   dst.value = src.value;
 }
-function openMenu() { syncMenuScope(); $("menu").hidden = false; $("menu-btn").setAttribute("aria-expanded", "true"); $("menu").querySelector("select").focus(); }
+function openMenu() { sheets.last = document.activeElement; syncMenuScope(); $("menu").hidden = false; $("menu-btn").setAttribute("aria-expanded", "true"); $("menu").querySelector("select").focus(); }
 function closeMenu() { $("menu").hidden = true; $("menu-btn").setAttribute("aria-expanded", "false"); }
 $("menu-btn").addEventListener("click", () => ($("menu").hidden ? openMenu() : closeMenu()));
 $("menu").addEventListener("click", (ev) => { if (ev.target === $("menu")) closeMenu(); });
@@ -514,23 +518,64 @@ mode.set(document.body.dataset.mode, false); // show it; only a choice is rememb
 // ---------- installable app ----------
 const install = {
   prompt: null,
-  run: async () => {
-    if (!install.prompt) { toast("Use your browser's menu: Install app, or Add to Home Screen.", true); return; }
-    install.prompt.prompt();
-    const choice = await install.prompt.userChoice.catch(() => null);
-    install.prompt = null; $("menu-install").hidden = true;
-    if (choice && choice.outcome === "accepted") toast("Installed. Open Repograph from your apps.", true);
+  ios: /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1),
+  installed: matchMedia("(display-mode: standalone)").matches || navigator.standalone === true,
+  async run() {
+    if (this.installed) { toast("Repograph is already installed.", true); return; }
+    if (this.prompt) {
+      this.prompt.prompt();
+      const choice = await this.prompt.userChoice.catch(() => null);
+      this.prompt = null; this.label();
+      if (choice && choice.outcome === "accepted") toast("Installed. Open Repograph from your apps.", true);
+      return;
+    }
+    // iOS never fires beforeinstallprompt; give the two taps that work there.
+    toast(this.ios ? "Tap Share in Safari, then Add to Home Screen." : "Open the browser menu, then Install app.", true);
+  },
+  label() {
+    const b = $("menu-install"), hint = $("menu-install-hint");
+    b.textContent = this.installed ? "Installed as an app" : this.prompt ? "Install as an app" : this.ios ? "Add to Home Screen" : "Install as an app";
+    b.disabled = this.installed;
+    hint.textContent = this.installed ? "" : this.ios ? "Safari: Share, then Add to Home Screen." : this.prompt ? "" : "Browser menu, then Install app.";
   },
 };
-window.addEventListener("beforeinstallprompt", (ev) => { ev.preventDefault(); install.prompt = ev; $("menu-install").hidden = false; });
-window.addEventListener("appinstalled", () => { $("menu-install").hidden = true; });
+window.addEventListener("beforeinstallprompt", (ev) => { ev.preventDefault(); install.prompt = ev; install.label(); });
+window.addEventListener("appinstalled", () => { install.installed = true; install.prompt = null; install.label(); });
+install.label();
 $("menu-install").addEventListener("click", () => { closeMenu(); install.run(); });
+$("help-close").addEventListener("click", () => { toggleHelp(false); sheets.restore(); });
 if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "127.0.0.1" || location.hostname === "localhost")) {
   navigator.serviceWorker.register("/sw.js").catch(() => { /* the page works without it */ });
 }
 // Offline: the service worker marks saved answers; the live button says so.
 window.addEventListener("offline", () => { $("live").classList.add("err"); $("live-text").textContent = "offline"; });
 window.addEventListener("online", () => pulse());
+// ---------- sheets: palette, menu and help trap focus and close from anywhere ----------
+const FOCUSABLE = 'a[href], button:not([disabled]), input, select, textarea, [tabindex]:not([tabindex="-1"])';
+const sheets = {
+  get open() { return [["help", $("help")], ["menu", $("menu")], ["palette", $("palette")]].filter(([, n]) => !n.hidden).map(([k]) => k); },
+  last: null,
+  focusables(node) { return [...node.querySelectorAll(FOCUSABLE)].filter((e) => e.offsetParent !== null || e === document.activeElement); },
+  restore() { if (sheets.last && document.contains(sheets.last)) { try { sheets.last.focus(); } catch { /* gone */ } } sheets.last = null; },
+  close(kind) {
+    if (kind === "palette") closePalette();
+    else if (kind === "menu") closeMenu();
+    else toggleHelp(false);
+  },
+};
+document.addEventListener("keydown", (ev) => {
+  const open = sheets.open;
+  if (!open.length) return;
+  const top = open[open.length - 1], node = $({ palette: "palette", menu: "menu", help: "help" }[top]);
+  if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); sheets.close(top); sheets.restore(); return; }
+  if (ev.key !== "Tab") return;
+  const items = sheets.focusables(node);
+  if (!items.length) { ev.preventDefault(); return; }
+  const first = items[0], last = items[items.length - 1], at = document.activeElement;
+  if (ev.shiftKey && (at === first || !node.contains(at))) { ev.preventDefault(); last.focus(); }
+  else if (!ev.shiftKey && (at === last || !node.contains(at))) { ev.preventDefault(); first.focus(); }
+}, true);
+
 // A toast never blocks a control for long: a tap dismisses it.
 $("toast").addEventListener("click", () => { $("toast").hidden = true; });
 

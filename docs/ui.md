@@ -82,6 +82,10 @@ The service worker (`/sw.js`) is network first:
   last saved copy", and the live indicator reads "offline".
 - `pulse`, `review`, `refs`, `impact`, `search`, `node` and `neighborhood` are never saved, so a
   live answer is never mistaken for an old one.
+- Saved answers are a cache of security data at rest in the browser profile. A shared machine
+  should clear it: browser settings, site data. The server itself keeps no client state.
+- A 500 from a broken deployment is shown as an error; only 502, 503 and 504 fall back to the
+  saved copy, because those mean the server is unreachable.
 
 ## Keyboard
 
