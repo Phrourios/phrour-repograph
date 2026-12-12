@@ -1,0 +1,417 @@
+"""`serve-ui`: a local, read-only web view over one graph store.
+
+Standard library only. The server:
+
+- binds a loopback address and refuses any other (publish it with `tailscale serve`);
+- answers GET and HEAD only, and checks the Host header against an allowlist, so a page on
+  another origin cannot reach it through DNS rebinding;
+- opens `graph.db`, `observations.db` and `vectors.db` read-only for every request, so nothing
+  it serves can change the store;
+- sends a strict Content-Security-Policy and no CORS headers.
+
+Every JSON answer is sorted and carries no wall clock, except `/api/map`, which reports the
+observation time recorded by the last `observe` run.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import ipaddress
+import json
+import os
+import sys
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib import resources
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+from phrour_repograph.graph import Graph
+from phrour_repograph.impact import HIGHLIGHT_KINDS, analyze, is_security_highlight
+
+MAX_LIMIT = 500
+CSP = (
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+    "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+)
+STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
+          "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+          "/app.css": ("app.css", "text/css; charset=utf-8")}
+
+
+class UsageError(ValueError):
+    """A bad request parameter. Answered with 400 and the message."""
+
+
+def check_bind(host: str) -> str:
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError as exc:
+        if host == "localhost":
+            return "127.0.0.1"
+        raise UsageError(f"serve-ui binds a loopback IP only, got {host!r}") from exc
+    if not ip.is_loopback:
+        raise UsageError(f"serve-ui binds a loopback IP only, got {host}; publish with `tailscale serve`")
+    return host
+
+
+def _int(params: dict, name: str, default: int, low: int, high: int) -> int:
+    raw = params.get(name, [str(default)])[0]
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise UsageError(f"{name} must be an integer") from exc
+    if not low <= value <= high:
+        raise UsageError(f"{name} must be {low} to {high}")
+    return value
+
+
+def _str(params: dict, name: str, required: bool = False) -> str | None:
+    value = params.get(name, [None])[0]
+    if value is not None:
+        value = value.strip()
+    if required and not value:
+        raise UsageError(f"{name} is required")
+    if value and len(value) > 2000:
+        raise UsageError(f"{name} is too long")
+    return value or None
+
+
+def _summary(node: dict | None) -> dict | None:
+    if node is None:
+        return None
+    return {k: node.get(k) for k in ("key", "kind", "name", "repo", "path", "line")} | {
+        "security": is_security_highlight(node)
+    }
+
+
+class App:
+    """The JSON API. Each call opens the stores read-only and closes them."""
+
+    def __init__(self, db: str | Path, observations: str | Path | None = None, vectors: str | Path | None = None):
+        self.db = Path(db)
+        base = self.db.parent
+        self.observations = Path(observations) if observations else base / "observations.db"
+        self.vectors = Path(vectors) if vectors else base / "vectors.db"
+
+    def _graph(self) -> Graph:
+        return Graph.open_readonly(self.db)
+
+    def handle(self, route: str, params: dict) -> dict | list:
+        handler = getattr(self, "api_" + route.replace("-", "_"), None)
+        if handler is None:
+            raise LookupError(route)
+        return handler(params)
+
+    def api_stats(self, params: dict) -> dict:
+        graph = self._graph()
+        try:
+            stats = graph.stats()
+            stats["tool_version"] = graph.meta_value("tool_version")
+        finally:
+            graph.close()
+        stats["layers"] = {
+            "observations": self.observations.exists(),
+            "vectors": self.vectors.exists(),
+        }
+        stats["store_sha256"] = _file_sha(self.db)
+        return stats
+
+    def api_search(self, params: dict) -> dict:
+        text = _str(params, "q", required=True)
+        limit = _int(params, "limit", 40, 1, MAX_LIMIT)
+        mode = _str(params, "mode") or "text"
+        graph = self._graph()
+        try:
+            if mode == "semantic":
+                from phrour_repograph.vectors import VectorError, VectorStore
+
+                try:
+                    store = VectorStore(self.vectors, readonly=True)
+                except VectorError as exc:
+                    raise UsageError(str(exc)) from exc
+                try:
+                    hits = store.search(text, limit=limit)
+                except VectorError as exc:
+                    raise UsageError(str(exc)) from exc
+                finally:
+                    store.close()
+                results = []
+                for hit in hits:
+                    node = graph.get(hit["key"])
+                    if node:
+                        results.append(_summary(node) | {"score": hit["score"], "label": "ranked"})
+                return {"mode": "semantic", "results": results}
+            if mode != "text":
+                raise UsageError("mode must be text or semantic")
+            if graph.fts_enabled:
+                nodes = graph.search_text(text, limit=limit)
+            else:
+                nodes = graph.query(name=text, limit=limit)
+            return {"mode": "text", "results": [_summary(node) for node in nodes]}
+        finally:
+            graph.close()
+
+    def api_node(self, params: dict) -> dict:
+        key = _str(params, "key", required=True)
+        graph = self._graph()
+        try:
+            node = graph.get(key)
+            if node is None:
+                raise UsageError(f"unknown node: {key}")
+            out_edges = graph.neighbors(key, "out")
+            in_edges = graph.neighbors(key, "in")
+        finally:
+            graph.close()
+
+        def edges(items: list[dict]) -> list[dict]:
+            rows = []
+            for item in items:
+                edge = item.get("edge") or {}
+                rows.append({
+                    "kind": edge.get("kind"),
+                    "provenance": edge.get("provenance"),
+                    "confidence": edge.get("confidence"),
+                    "node": _summary(item.get("node")) or {"key": item.get("key")},
+                })
+            return sorted(rows, key=lambda r: (r["kind"] or "", r["node"].get("key") or ""))
+
+        return {"node": node | {"security": is_security_highlight(node)}, "out": edges(out_edges), "in": edges(in_edges)}
+
+    def api_neighborhood(self, params: dict) -> dict:
+        """Nodes and edges within `depth` of `key`, both directions, capped at `limit` nodes."""
+        key = _str(params, "key", required=True)
+        depth = _int(params, "depth", 1, 1, 3)
+        limit = _int(params, "limit", 150, 10, MAX_LIMIT)
+        graph = self._graph()
+        try:
+            root = graph.get(key)
+            if root is None:
+                raise UsageError(f"unknown node: {key}")
+            nodes = {key: root}
+            edges: set[tuple[str, str, str, str]] = set()
+            frontier = [key]
+            for _ in range(depth):
+                nxt = []
+                for current in sorted(frontier):
+                    for direction in ("out", "in"):
+                        for item in graph.neighbors(current, direction):
+                            other = item.get("node")
+                            edge = item.get("edge") or {}
+                            if other is None:
+                                continue
+                            if other["key"] not in nodes:
+                                if len(nodes) >= limit:
+                                    continue
+                                nodes[other["key"]] = other
+                                nxt.append(other["key"])
+                            edges.add((edge.get("src"), edge.get("dst"), edge.get("kind"), edge.get("provenance")))
+                frontier = nxt
+        finally:
+            graph.close()
+        return {
+            "root": key,
+            "truncated": len(nodes) >= limit,
+            "nodes": [_summary(nodes[k]) for k in sorted(nodes)],
+            "edges": [
+                {"src": s, "dst": d, "kind": k, "provenance": p}
+                for s, d, k, p in sorted(e for e in edges if e[0] in nodes and e[1] in nodes)
+            ],
+        }
+
+    def api_paths(self, params: dict) -> dict:
+        src = _str(params, "src", required=True)
+        dst = _str(params, "dst", required=True)
+        depth = _int(params, "depth", 4, 1, 6)
+        graph = self._graph()
+        try:
+            found = graph.paths(src, dst, max_depth=depth, limit=20)
+        finally:
+            graph.close()
+        return {"src": src, "dst": dst, "paths": found}
+
+    def api_impact(self, params: dict) -> dict:
+        repo = _str(params, "repo", required=True)
+        files = [item for item in (_str(params, "files", required=True) or "").replace("\n", ",").split(",") if item.strip()]
+        depth = _int(params, "depth", 2, 1, 5)
+        graph = self._graph()
+        try:
+            result = analyze(graph, repo, [item.strip() for item in files], depth=depth)
+        finally:
+            graph.close()
+        data = result.as_dict()
+        data["highlighted"] = list(result.highlighted)
+        return data
+
+    def api_lens(self, params: dict) -> dict:
+        repo = _str(params, "repo")
+        limit = _int(params, "limit", 200, 1, MAX_LIMIT)
+        graph = self._graph()
+        try:
+            groups = {}
+            for kind in sorted(HIGHLIGHT_KINDS):
+                items = graph.query(kind=kind, repo=repo, limit=limit)
+                if items:
+                    groups[kind] = [_summary(node) for node in sorted(items, key=lambda n: (n["name"], n["key"]))]
+        finally:
+            graph.close()
+        return {"repo": repo, "groups": groups}
+
+    def api_advisories(self, params: dict) -> dict:
+        """Vulnerability nodes and what they affect (filled by `import-findings`)."""
+        graph = self._graph()
+        try:
+            rows = []
+            for node in graph.query(kind="vulnerability", limit=MAX_LIMIT):
+                affects = [
+                    _summary(item.get("node"))
+                    for item in graph.neighbors(node["key"], "out", kinds=["affects"])
+                    if item.get("node")
+                ]
+                rows.append({"node": _summary(node), "attrs": node.get("attrs") or {}, "affects": affects})
+        finally:
+            graph.close()
+        return {"advisories": sorted(rows, key=lambda r: r["node"]["key"])}
+
+    def api_map(self, params: dict) -> dict:
+        """Graph hosts and services, joined with the newest `observe` run."""
+        from phrour_repograph.observe import ObservationStore, host_status
+
+        graph = self._graph()
+        try:
+            assets = []
+            for kind in ("host", "service", "container"):
+                for node in graph.query(kind=kind, limit=MAX_LIMIT):
+                    ports = []
+                    for item in graph.neighbors(node["key"], "out", kinds=["exposes"]):
+                        other = item.get("node")
+                        if other and other.get("kind") == "port":
+                            ports.append(other["name"])
+                    assets.append(_summary(node) | {"ports": sorted(ports)})
+        finally:
+            graph.close()
+        live: dict = {"run": None, "hosts": []}
+        if self.observations.exists():
+            store = ObservationStore(self.observations, readonly=True)
+            try:
+                latest = store.latest()
+            finally:
+                store.close()
+            live = {"run": latest["run"], "hosts": host_status(latest["observations"])}
+        return {"assets": sorted(assets, key=lambda a: a["key"]), "live": live}
+
+    def api_repos(self, params: dict) -> dict:
+        graph = self._graph()
+        try:
+            return {"repos": graph.stats()["repos"]}
+        finally:
+            graph.close()
+
+
+def _file_sha(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _static(name: str) -> bytes:
+    return resources.files("phrour_repograph.ui").joinpath(name).read_bytes()
+
+
+def make_handler(app: App, allowed_hosts: set[str]):
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "phrour-repograph-ui"
+        sys_version = ""
+
+        def log_message(self, fmt, *args):  # stderr only, one line per request
+            sys.stderr.write("serve-ui: " + (fmt % args) + "\n")
+
+        def _host_ok(self) -> bool:
+            host = (self.headers.get("Host") or "").strip().lower()
+            if host.startswith("["):
+                name = host.split("]")[0] + "]"
+            else:
+                name = host.rsplit(":", 1)[0] if host.count(":") == 1 else host
+            return name in allowed_hosts
+
+        def _send(self, status: int, body: bytes, ctype: str, head: bool = False) -> None:
+            self.send_response(status)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Content-Security-Policy", CSP)
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            if not head:
+                self.wfile.write(body)
+
+        def _json(self, status: int, data, head: bool = False) -> None:
+            body = json.dumps(data, sort_keys=True, default=str).encode()
+            self._send(status, body, "application/json", head)
+
+        def do_HEAD(self):
+            self._dispatch(head=True)
+
+        def do_GET(self):
+            self._dispatch(head=False)
+
+        def _dispatch(self, head: bool) -> None:
+            if not self._host_ok():
+                self._json(HTTPStatus.MISDIRECTED_REQUEST, {"error": "host not allowed"}, head)
+                return
+            parts = urlsplit(self.path)
+            if parts.path in STATIC:
+                name, ctype = STATIC[parts.path]
+                self._send(HTTPStatus.OK, _static(name), ctype, head)
+                return
+            if not parts.path.startswith("/api/"):
+                self._json(HTTPStatus.NOT_FOUND, {"error": "not found"}, head)
+                return
+            params = parse_qs(parts.query, keep_blank_values=False, max_num_fields=20)
+            try:
+                data = app.handle(parts.path[len("/api/"):], params)
+            except LookupError:
+                self._json(HTTPStatus.NOT_FOUND, {"error": "unknown endpoint"}, head)
+            except (UsageError, ValueError) as exc:
+                self._json(HTTPStatus.BAD_REQUEST, {"error": str(exc)}, head)
+            except Exception as exc:  # noqa: BLE001 - never leak a traceback to the page
+                sys.stderr.write(f"serve-ui: error on {parts.path}: {exc!r}\n")
+                self._json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": "internal error, see server log"}, head)
+            else:
+                self._json(HTTPStatus.OK, data, head)
+
+        def _refuse(self):
+            self._json(HTTPStatus.METHOD_NOT_ALLOWED, {"error": "read-only: GET and HEAD only"})
+
+        do_POST = do_PUT = do_DELETE = do_PATCH = do_OPTIONS = _refuse
+
+    return Handler
+
+
+def build_server(db: str | Path, host: str = "127.0.0.1", port: int = 8765,
+                 allow_hosts: list[str] | None = None, observations=None, vectors=None) -> ThreadingHTTPServer:
+    bind = check_bind(host)
+    if not Path(db).exists():
+        raise UsageError(f"no such database: {db}; run: phrour-repograph index")
+    Graph.open_readonly(db).close()  # fail now on a bad or foreign store
+    app = App(db, observations, vectors)
+    allowed = {"localhost", "127.0.0.1", "[::1]"} | {h.strip().lower() for h in (allow_hosts or []) if h.strip()}
+    server = ThreadingHTTPServer((bind, port), make_handler(app, allowed))
+    server.daemon_threads = True
+    return server
+
+
+def serve(db, host="127.0.0.1", port=8765, allow_hosts=None, observations=None, vectors=None) -> int:
+    server = build_server(db, host, port, allow_hosts, observations, vectors)
+    bound = server.server_address
+    sys.stderr.write(f"serve-ui: http://{bound[0]}:{bound[1]}/ (read-only, pid {os.getpid()})\n")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    return 0

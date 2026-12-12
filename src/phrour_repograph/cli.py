@@ -13,7 +13,7 @@ import sys
 import warnings
 from pathlib import Path
 
-from . import __version__
+from . import __version__, cli_live
 from .graph import Graph
 from .impact import HIGHLIGHT_KINDS, analyze, changed_files_from_git, is_security_highlight
 from .index import canonical_path, index_repository, index_workspace, iter_files, repo_identity, sha256_file
@@ -111,6 +111,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_search.add_argument("text")
     p_search.add_argument("--repo")
     p_search.add_argument("--limit", type=int, default=50)
+    p_search.add_argument(
+        "--semantic", action="store_true",
+        help="rank by the side index from `embed` (results are labelled ranked)",
+    )
     p_search.add_argument("--json", action="store_true")
 
     p_trace = sub.add_parser("trace", help="walk out from one node")
@@ -170,6 +174,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_mcp = sub.add_parser("mcp", help="serve the graph over MCP on stdio")
     p_mcp.add_argument("--json", action="store_true")
+
+    cli_live.register(sub)
     return parser
 
 
@@ -359,6 +365,24 @@ def _cmd_query(args) -> int:
 
 
 def _cmd_search(args) -> int:
+    if args.semantic:
+        from .cli_live import semantic_search
+        from .vectors import VectorError
+
+        try:
+            nodes = semantic_search(args.db, args.text, args.limit)
+        except (VectorError, FileNotFoundError) as exc:
+            print(f"phrour-repograph: {exc}", file=sys.stderr)
+            return 2
+        if args.repo:
+            nodes = [node for node in nodes if node.get("repo") == args.repo]
+        if args.json:
+            _emit(nodes, True)
+        else:
+            for node in nodes:
+                print(f"{node['score']:.3f}  {_node_line(node)}")
+            print(f"{len(nodes)} node(s), ranked by the semantic side index.")
+        return 0 if nodes else 1
     graph = Graph(args.db)
     try:
         try:
@@ -797,6 +821,7 @@ COMMANDS = {
     "lens": _cmd_lens,
     "export": _cmd_export,
     "mcp": _cmd_mcp,
+    **cli_live.COMMANDS,
 }
 
 

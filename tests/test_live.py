@@ -1,0 +1,329 @@
+"""0.3.0 live layers: serve-ui, observe, embed. Offline, tmp_path only, loopback sockets only."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import socket
+import sys
+import threading
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+SRC = Path(__file__).resolve().parents[1] / "src"
+if str(SRC) not in sys.path:
+    sys.path.insert(0, str(SRC))
+
+from phrour_repograph import observe  # noqa: E402
+from phrour_repograph.cli import main  # noqa: E402
+from phrour_repograph.ui.server import UsageError, build_server, check_bind  # noqa: E402
+from phrour_repograph.vectors import VectorError, VectorStore, backend, hash_embed  # noqa: E402
+
+APP = '''\
+"""Web entry point for the login service."""
+from flask import Flask
+
+import auth
+
+app = Flask(__name__)
+
+
+@app.post("/login")
+def login_view(request):
+    """Check the session token and start a session."""
+    return auth.check_token(request)
+'''
+
+AUTH = '''\
+def check_token(token):
+    """Validate an authentication token against the session store."""
+    return token == "ok"
+
+
+def render_banner():
+    """Draw the coloured banner for the terminal."""
+    return "hi"
+'''
+
+COMPOSE = """\
+services:
+  web:
+    image: example/web:1.0
+    ports:
+      - "8080:8080"
+"""
+
+
+@pytest.fixture()
+def store(tmp_path: Path) -> Path:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "app.py").write_text(APP)
+    (repo / "auth.py").write_text(AUTH)
+    (repo / "docker-compose.yml").write_text(COMPOSE)
+    db = tmp_path / "store" / "graph.db"
+    assert main(["--db", str(db), "index", str(repo), "--repo", "demo"]) == 0
+    return db
+
+
+def _sha(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+# ---------- observe ----------
+
+def _cfg(**extra) -> observe.ObserveConfig:
+    data = {"allow": ["127.0.0.0/8"], "timeout": 0.5}
+    data.update(extra)
+    return observe.parse_config(data)
+
+
+def test_builtin_deny_wins_over_allow():
+    config = observe.parse_config({"allow": ["0.0.0.0/0"], "deny": ["10.0.0.184"]})
+    assert observe.address_verdict("169.254.169.254", config).startswith("denied")
+    assert observe.address_verdict("10.0.0.184", config).startswith("denied")
+    assert observe.address_verdict("224.0.0.1", config).startswith("denied")
+    assert observe.address_verdict("10.0.0.25", config) is None
+
+
+def test_no_allow_list_means_no_probe():
+    config = observe.parse_config({})
+    assert observe.address_verdict("127.0.0.1", config) == "no [observe] allow list"
+    assert observe.address_verdict("10.0.0.1", _cfg()) == "outside the allow list"
+
+
+def test_bad_config_is_an_error():
+    with pytest.raises(observe.ObserveConfigError):
+        observe.parse_config({"allow": ["not-a-net"]})
+    with pytest.raises(observe.ObserveConfigError):
+        observe.parse_config({"target": [{"address": "1.2.3.4", "ports": [70000]}]})
+    with pytest.raises(observe.ObserveConfigError):
+        observe.parse_config({"timeout": 30})
+
+
+def test_denied_address_is_never_connected(tmp_path: Path):
+    calls = []
+
+    def prober(ip, port, timeout):
+        calls.append((ip, port))
+        return "open", 1.0, None
+
+    config = observe.parse_config({
+        "allow": ["0.0.0.0/0"], "deny": ["10.0.0.184"],
+        "target": [{"address": "10.0.0.184", "ports": [22, 80]}, {"address": "169.254.169.254", "ports": [80]}],
+    })
+    store = observe.ObservationStore(tmp_path / "obs.db")
+    summary = observe.run(config, store, prober=prober)
+    rows = store.latest()["observations"]
+    store.close()
+    assert calls == []
+    assert summary["states"]["denied"] == 3
+    assert {row["state"] for row in rows} == {"denied"}
+
+
+def test_open_and_closed_ports_on_loopback(tmp_path: Path):
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(4)
+    open_port = listener.getsockname()[1]
+    spare = socket.socket()
+    spare.bind(("127.0.0.1", 0))
+    closed_port = spare.getsockname()[1]
+    spare.close()  # bound once, now free: nothing listens there
+    try:
+        config = _cfg(target=[{"address": "127.0.0.1", "name": "lo", "ports": [open_port, closed_port]}])
+        store = observe.ObservationStore(tmp_path / "obs.db")
+        observe.run(config, store)
+        latest = store.latest()
+        store.close()
+    finally:
+        listener.close()
+    states = {row["port"]: row["state"] for row in latest["observations"]}
+    assert states == {open_port: "open", closed_port: "closed"}
+    hosts = observe.host_status(latest["observations"])
+    assert hosts[0]["status"] == "up"
+
+
+def test_observe_never_changes_the_graph(tmp_path: Path, store: Path):
+    export_before = tmp_path / "a.json"
+    export_after = tmp_path / "b.json"
+    main(["--db", str(store), "export", "--out", str(export_before)])
+    before = _sha(store)  # `export` opens the store for writing; measure around observe only
+    config_file = tmp_path / "config.toml"
+    config_file.write_text('[observe]\nallow = ["127.0.0.0/8"]\ntimeout = 0.2\n'
+                           '[[observe.target]]\naddress = "127.0.0.1"\nports = [9]\n')
+    assert main(["--db", str(store), "observe", "--config", str(config_file)]) == 0
+    assert _sha(store) == before
+    main(["--db", str(store), "export", "--out", str(export_after)])
+    assert export_before.read_bytes() == export_after.read_bytes()
+    assert (store.parent / "observations.db").exists()
+
+
+def test_target_ports_come_from_the_graph(store: Path):
+    from phrour_repograph.graph import Graph
+
+    graph = Graph.open_readonly(store)
+    try:
+        services = graph.query(kind="service")
+        assert services
+        config = observe.parse_config({"allow": ["127.0.0.0/8"], "target": [{"address": "127.0.0.1", "node": services[0]["key"]}]})
+        targets = observe.resolve_targets(config, graph)
+    finally:
+        graph.close()
+    assert targets[0].ports == (8080,)
+
+
+def test_trust_loader_accepts_observe_section(tmp_path: Path):
+    from phrour_repograph.trust import load_toml
+
+    path = tmp_path / "c.toml"
+    path.write_text('[trust]\nallowed_origins = []\n[observe]\nallow = ["10.0.0.0/24"]\n')
+    load_toml(path)  # must not raise
+
+
+# ---------- vectors ----------
+
+def test_hash_embedding_is_deterministic_and_normalised():
+    a = hash_embed("validate authentication token")
+    b = hash_embed("validate authentication token")
+    assert a == b
+    assert abs(sum(v * v for v in a) - 1.0) < 1e-6
+
+
+def test_semantic_search_ranks_and_labels(store: Path, tmp_path: Path):
+    vec = tmp_path / "v.db"
+    vs = VectorStore(vec)
+    from phrour_repograph.graph import Graph
+
+    graph = Graph.open_readonly(store)
+    try:
+        summary = vs.build(graph, backend("hash"))
+        again = vs.build(graph, backend("hash"))
+    finally:
+        graph.close()
+    assert summary["embedded"] > 0 and again["embedded"] == 0
+    first = vs.search("authentication token validation", limit=3)
+    second = vs.search("authentication token validation", limit=3)
+    vs.close()
+    assert first == second
+    assert first[0]["key"].endswith("check_token")
+    assert all(hit["label"] == "ranked" for hit in first)
+
+
+def test_impact_ignores_the_vector_index(store: Path):
+    from phrour_repograph.graph import Graph
+    from phrour_repograph.impact import analyze
+
+    def run() -> str:
+        graph = Graph.open_readonly(store)
+        try:
+            return json.dumps(analyze(graph, "demo", ["auth.py"]).as_dict(), sort_keys=True)
+        finally:
+            graph.close()
+
+    before = run()
+    assert main(["--db", str(store), "embed"]) == 0
+    assert (store.parent / "vectors.db").exists()
+    assert run() == before
+    assert '"affected"' in before
+
+
+def test_semantic_search_without_index_is_a_usage_error(store: Path):
+    assert main(["--db", str(store), "search", "--semantic", "token"]) == 2
+
+
+def test_backend_mismatch_is_refused(tmp_path: Path, store: Path):
+    vs = VectorStore(tmp_path / "v.db")
+    from phrour_repograph.graph import Graph
+
+    graph = Graph.open_readonly(store)
+    try:
+        vs.build(graph, backend("hash"))
+    finally:
+        graph.close()
+
+    class Other:
+        name, model, dim = "other", "x", 3
+
+        def embed(self, texts):
+            return [[1.0, 0.0, 0.0] for _ in texts]
+
+    with pytest.raises(VectorError):
+        vs.search("token", impl=Other())
+    vs.close()
+
+
+# ---------- serve-ui ----------
+
+def test_bind_refuses_non_loopback():
+    assert check_bind("127.0.0.1") == "127.0.0.1"
+    assert check_bind("::1") == "::1"
+    for bad in ("0.0.0.0", "10.0.0.5", "example.com"):
+        with pytest.raises(UsageError):
+            check_bind(bad)
+
+
+@pytest.fixture()
+def ui(store: Path):
+    server = build_server(store, "127.0.0.1", 0, allow_hosts=["omarchy.example.ts.net"])
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield f"http://127.0.0.1:{server.server_address[1]}", store
+    server.shutdown()
+    server.server_close()
+
+
+def _get(url: str, host: str | None = None, method: str = "GET"):
+    request = urllib.request.Request(url, method=method)
+    if host:
+        request.add_header("Host", host)
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return response.status, dict(response.headers), response.read()
+    except urllib.error.HTTPError as exc:
+        return exc.code, dict(exc.headers), exc.read()
+
+
+def test_ui_endpoints_are_read_only_and_stable(ui):
+    base, store = ui
+    before = (_sha(store), store.stat().st_mtime_ns)
+    status, headers, body = _get(base + "/")
+    assert status == 200 and b"PhrourRepograph" in body
+    assert "frame-ancestors 'none'" in headers["Content-Security-Policy"]
+    for path in ("/app.js", "/app.css"):
+        assert _get(base + path)[0] == 200
+    urls = [
+        "/api/stats", "/api/repos", "/api/lens", "/api/map", "/api/advisories",
+        "/api/search?q=token", "/api/impact?repo=demo&files=auth.py",
+    ]
+    stats = json.loads(_get(base + "/api/stats")[2])
+    assert stats["nodes"]
+    key = json.loads(_get(base + "/api/search?q=check_token")[2])["results"][0]["key"]
+    quoted = urllib.request.quote(key, safe="")
+    urls += [f"/api/node?key={quoted}", f"/api/neighborhood?key={quoted}&depth=2"]
+    for url in urls:
+        first = _get(base + url)
+        second = _get(base + url)
+        assert first[0] == 200, (url, first[2])
+        assert first[2] == second[2], url
+    assert (_sha(store), store.stat().st_mtime_ns) == before
+
+
+def test_ui_rejects_foreign_host_and_writes(ui):
+    base, _ = ui
+    assert _get(base + "/api/stats", host="evil.example")[0] == 421
+    assert _get(base + "/api/stats", host="omarchy.example.ts.net")[0] == 200
+    assert _get(base + "/api/stats", method="POST")[0] == 405
+    assert _get(base + "/api/nope")[0] == 404
+    assert _get(base + "/api/node")[0] == 400
+    assert _get(base + "/api/neighborhood?key=x&depth=99")[0] == 400
+
+
+def test_ui_impact_highlights_the_endpoint(ui):
+    base, _ = ui
+    data = json.loads(_get(base + "/api/impact?repo=demo&files=auth.py")[2])
+    kinds = {node["kind"] for node in data["highlighted"]}
+    assert "endpoint" in kinds
