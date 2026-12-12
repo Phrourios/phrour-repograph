@@ -47,19 +47,24 @@ tests. The PhrourRepograph repository itself (120 files) takes about 3 s cold.
 
 Nothing here writes the operator's store.
 
-## In CI
+## Run it in CI
 
 The job needs the full history of both commits (`fetch-depth: 0`) and Python 3.11 or newer.
+The commands below use the flags that exist: the range is a positional `BASE...HEAD`, `--path`
+names the checkout, `--fail-on` sets the exit threshold, `--json` writes to stdout (redirect it
+to a file), and `--output FILE` writes the Markdown. There is no `--out`, `--base` or `--head`.
 Cache the review folder between runs to get the 2 s path.
 
-GitHub Actions:
+### GitHub Actions
+
+Save this as `.github/workflows/review.yml`. It needs no secrets. The review step exits 3 when
+a high or critical event is found, and the upload runs anyway so the JSON is always available.
 
 ```yaml
 name: repograph-review
 on: pull_request
 permissions:
   contents: read
-  pull-requests: write
 jobs:
   review:
     runs-on: ubuntu-latest
@@ -69,21 +74,33 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-python@v5   # pin to a commit SHA in your own workflow
         with:
-          python-version: "3.12"
-      - run: pip install phrour-repograph
+          python-version: "3.13"
+      - run: pip install -e .
       - run: |
-          phrour-repograph review "origin/${{ github.base_ref }}...HEAD" \
-            --output review.md --fail-on critical
+          phrour-repograph --db "${RUNNER_TEMP}/graph.db" review \
+            "origin/${GITHUB_BASE_REF}...${GITHUB_SHA}" \
+            --path . --fail-on high --json > "${RUNNER_TEMP}/review.json"
       - if: always()
-        run: gh pr comment "${{ github.event.number }}" --body-file review.md --edit-last || \
-             gh pr comment "${{ github.event.number }}" --body-file review.md
-        env:
-          GH_TOKEN: ${{ github.token }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: repograph-review
+          path: ${{ runner.temp }}/review.json
 ```
 
-Forgejo Actions: the same steps, then post `review.md` to
-`POST /api/v1/repos/{owner}/{repo}/issues/{number}/comments` with a token that may write
-issues. `--fail-on` decides whether the check fails; leave it out to only comment.
+To also comment on the pull request, add `--output review.md` to the review command and post the
+Markdown with `gh pr comment` and `GH_TOKEN: ${{ github.token }}`.
+
+### Forgejo Actions
+
+Forgejo reads workflow files from `.forgejo/workflows/`, not `.github/workflows/`. The steps are
+the same as the GitHub job above, with two local differences: the runner labels are local to your
+instance, so replace `runs-on: ubuntu-latest` with the label your runner advertises, and
+`github.*` values become `gitea.*` (for example `${{ gitea.base_ref }}` and
+`${{ gitea.sha }}`). No workflow file ships here, because the runner labels are unknown.
+
+To post the Markdown as a comment, send `review.md` to
+`POST /api/v1/repos/{owner}/{repo}/issues/{number}/comments` with a token that may write issues.
+`--fail-on` decides whether the check fails; leave it out to only report.
 
 Before a push, locally:
 

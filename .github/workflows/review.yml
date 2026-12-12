@@ -1,0 +1,31 @@
+name: repograph-review
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install
+        run: pip install -e .
+      - name: Review the change set
+        run: |
+          phrour-repograph --db "${RUNNER_TEMP}/graph.db" review \
+            "origin/${GITHUB_BASE_REF}...${GITHUB_SHA}" \
+            --path . --fail-on high --json > "${RUNNER_TEMP}/review.json"
+      - name: Upload review
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: repograph-review
+          path: ${{ runner.temp }}/review.json
