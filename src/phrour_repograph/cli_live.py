@@ -30,6 +30,8 @@ def register(sub) -> None:
     p_obs.add_argument("--config", help="config file with an [observe] table (default: operator config)")
     p_obs.add_argument("--out", help="observations file (default: next to the graph)")
     p_obs.add_argument("--dry-run", action="store_true", help="print the plan and the verdict per address; probe nothing")
+    p_obs.add_argument("--keep-runs", type=int, default=200,
+                       help="keep only the newest N runs in observations.db (0 keeps all; default 200)")
     p_obs.add_argument("--json", action="store_true")
 
     p_embed = sub.add_parser("embed", help="build the semantic side index (ranked, never in the answer path)")
@@ -110,7 +112,7 @@ def _cmd_observe(args) -> int:
             return 2
         store = observe.ObservationStore(_sibling(args.db, "observations.db", args.out))
         try:
-            summary = observe.run(config, store, graph)
+            summary = observe.run(config, store, graph, keep_runs=args.keep_runs)
         finally:
             store.close()
     finally:

@@ -287,7 +287,11 @@ class ObservationStore:
         return [dict(row) for row in rows]
 
 
-def run(config: ObserveConfig, store: ObservationStore, graph=None, *, prober=probe) -> dict:
+DEFAULT_KEEP_RUNS = 200  # 37 targets every 5 minutes is ~250k rows a month; keep ~2 days of detail
+
+
+def run(config: ObserveConfig, store: ObservationStore, graph=None, *, prober=probe,
+        keep_runs: int = DEFAULT_KEEP_RUNS) -> dict:
     """Probe every allowed (target, port) once and record one run. Returns the run summary."""
     targets = resolve_targets(config, graph)
     started = _now()
@@ -329,6 +333,16 @@ def run(config: ObserveConfig, store: ObservationStore, graph=None, *, prober=pr
             rows,
         )
         store.conn.execute("UPDATE runs SET finished=? WHERE id=?", (_now(), run_id))
+        if keep_runs and keep_runs > 0:
+            # Prune in the same transaction that finishes the run: the store never holds more
+            # than `keep_runs` runs, and a crash cannot leave half a prune behind.
+            store.conn.execute(
+                "DELETE FROM observations WHERE run_id NOT IN (SELECT id FROM runs ORDER BY id DESC LIMIT ?)",
+                (keep_runs,),
+            )
+            store.conn.execute(
+                "DELETE FROM runs WHERE id NOT IN (SELECT id FROM runs ORDER BY id DESC LIMIT ?)", (keep_runs,),
+            )
     counts = {state: 0 for state in STATES}
     for row in rows:
         counts[row[7]] += 1
