@@ -115,5 +115,5 @@
   </g>
 
   <text class="mono" x="56" y="314" font-size="13.5" fill="#6f7c80">local only / no telemetry / SEF 1.0</text>
-  <text class="mono" x="1224" y="314" text-anchor="end" font-size="13.5" fill="#6f7c80">0.3.1 / github.com/Phrourios/phrour-repograph</text>
+  <text class="mono" x="1224" y="314" text-anchor="end" font-size="13.5" fill="#6f7c80">0.3.2 / github.com/Phrourios/phrour-repograph</text>
 </svg>
