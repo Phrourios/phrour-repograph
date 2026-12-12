@@ -28,10 +28,12 @@
   </label>
   <div class="search" id="search">
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-    <input id="q" type="search" placeholder="Search nodes" autocomplete="off" spellcheck="false" aria-label="Search the graph">
+    <input id="q" type="search" placeholder="Search nodes" autocomplete="off" spellcheck="false" aria-label="Search the graph"
+      role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="results">
     <button type="button" id="mode" class="mode x-only" aria-pressed="false" title="Text match or semantic ranking">text</button>
     <kbd>/</kbd>
-    <ul id="results" class="results" role="listbox" hidden></ul>
+    <ul id="results" class="results" role="listbox" aria-label="Search results" hidden></ul>
+    <span class="sr" id="search-status" role="status" aria-live="polite"></span>
   </div>
   <button type="button" id="live" class="live" title="Live: the page polls the store every 5 seconds">
     <span class="beat"></span><span id="live-text">connecting</span>
@@ -95,7 +97,7 @@
         <button type="button" class="tool icon" id="rv-swap" aria-label="Swap base and head" title="Swap">⇄</button>
         <label>Head <select id="rv-head"></select></label>
         <div class="seg" id="rv-mode" role="group" aria-label="Compare">
-          <button type="button" data-mode="pr" class="on" title="Compare with the merge base, as a pull request shows it">As a PR</button><button type="button" data-mode="direct" title="Compare the two commits directly">Direct</button>
+          <button type="button" data-mode="pr" class="on" aria-pressed="true" title="Compare with the merge base, as a pull request shows it">As a PR</button><button type="button" data-mode="direct" aria-pressed="false" title="Compare the two commits directly">Direct</button>
         </div>
         <button type="submit" class="primary" id="rv-run">Run review</button>
       </form>
@@ -258,8 +260,9 @@
 
 <div id="toast" class="toast" role="status" hidden></div>
 <div class="help" id="help" role="dialog" aria-modal="true" aria-labelledby="help-title" hidden>
-  <div class="help-card">
-    <h1 id="help-title">Keyboard</h1>
+  <div class="help-card" tabindex="-1">
+    <button type="button" class="menu-close" id="help-close" aria-label="Close">×</button>
+    <h1 id="help-title">Keyboard and gestures</h1>
     <dl>
       <dt><kbd>/</kbd></dt><dd>Search nodes</dd>
       <dt><kbd>Ctrl</kbd> <kbd>K</kbd></dt><dd>Command palette: views, actions, nodes</dd>
@@ -294,7 +297,8 @@
     </div>
     <button type="button" class="tool" id="menu-palette">Command palette <kbd>Ctrl K</kbd></button>
     <button type="button" class="tool" id="menu-help">Keyboard shortcuts <kbd>?</kbd></button>
-    <button type="button" class="primary" id="menu-install" hidden>Install as an app</button>
+    <button type="button" class="primary" id="menu-install">Install as an app</button>
+    <p class="muted small" id="menu-install-hint"></p>
   </div>
 </div>
 <script src="/graph.js"></script>

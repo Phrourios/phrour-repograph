@@ -220,10 +220,13 @@ def test_layout_respects_the_ios_safe_areas():
     css = (Path(__file__).resolve().parents[1] / "src/phrour_repograph/ui/app.css").read_text()
     assert "--sat: env(safe-area-inset-top, 0px)" in css
     assert "--sab: env(safe-area-inset-bottom, 0px)" in css
-    phone = css.split("@media (max-width: 680px)")[1]
+    phone = css.split("(max-height: 480px) and (orientation: landscape)")[1]
     assert "--top: calc(52px + var(--sat))" in phone
-    assert "padding: var(--sat) 10px 0" in phone
+    assert "calc(10px + var(--sar))" in phone and "calc(10px + var(--sal))" in phone
     assert "calc(58px + var(--sab))" in phone
+    # A landscape phone gets the phone layout too, and fields stay at 16 px so iOS does not zoom.
+    assert "@media (max-width: 680px), (max-height: 480px)" in css
+    assert ".form textarea, .menu select { font-size: 16px; }" in css
     assert "height: 100dvh" in css
     html = (Path(__file__).resolve().parents[1] / "src/phrour_repograph/ui/index.html").read_text()
     assert 'apple-mobile-web-app-capable' in html and "viewport-fit=cover" in html
