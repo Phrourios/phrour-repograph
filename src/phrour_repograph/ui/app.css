@@ -606,6 +606,12 @@ body[data-mode="expert"] .g-only { display: none !important; }
   .view.split-view .hud.bl { bottom: calc(66px + var(--sab)); }
   .view.split-view .side { padding-bottom: calc(56px + var(--sab)); }
   .chain-list { max-height: 28%; }
+  /* A landscape phone is shorter than the help and menu sheets. Cap each card to the
+     screen and let it scroll, so the last row and the install button stay reachable. */
+  .help { overflow-y: auto; }
+  .help-card { max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); overflow-y: auto; }
+  .menu-card { max-height: calc(100vh - var(--top) - 12px); max-height: calc(100dvh - var(--top) - 12px); overflow-y: auto; }
+  .pal-card { max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); }
   /* If iOS reports a viewport that stops above the bottom edge, this strip is rail colour, so
      the seam does not show. Off-screen when the viewport ends where it should. */
   .rail::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 96px; background: inherit; }
