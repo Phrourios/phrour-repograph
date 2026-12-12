@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import subprocess
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 
 from .graph import Graph
@@ -33,8 +34,11 @@ class Impact:
     affected: list[dict] = field(default_factory=list)
     tests: list[dict] = field(default_factory=list)
     unknowns: list[str] = field(default_factory=list)
+    blockers: list[dict] = field(default_factory=list)
+    risk: dict = field(default_factory=dict)
     depth: int = 2
     min_confidence: float = 0.0
+    stale_days: int = 30
 
     def as_dict(self) -> dict:
         return {
@@ -46,6 +50,9 @@ class Impact:
             "affected": list(self.affected),
             "tests": list(self.tests),
             "unknowns": list(self.unknowns),
+            "blockers": list(self.blockers),
+            "risk": dict(self.risk),
+            "stale_days": self.stale_days,
         }
 
     @property
@@ -99,10 +106,11 @@ def _walk_both(graph: Graph, start: str, depth: int, min_confidence: float = 0.0
     edges, because those only lead back to a file that already contains the start node.
     """
     seen = {start}
-    queue: list[tuple[str, list[str]]] = [(start, [start])]
+    # weak: how many inferred edges the path has used; confidence: the lowest on the path.
+    queue: list[tuple[str, list[str], int, float]] = [(start, [start], 0, 1.0)]
     found: list[dict] = []
     while queue:
-        key, trail = queue.pop(0)
+        key, trail, weak, confidence = queue.pop(0)
         level = len(trail) - 1
         if level >= depth:
             continue
@@ -116,6 +124,8 @@ def _walk_both(graph: Graph, start: str, depth: int, min_confidence: float = 0.0
                 continue
             seen.add(target["key"])
             next_trail = trail + [target["key"]]
+            next_weak = weak + (1 if edge.get("provenance") == "inferred" else 0)
+            next_conf = min(confidence, float(edge.get("confidence") or 0.0))
             found.append(
                 {
                     "node": target,
@@ -123,9 +133,11 @@ def _walk_both(graph: Graph, start: str, depth: int, min_confidence: float = 0.0
                     "via": next_trail,
                     "edge": edge,
                     "direction": direction,
+                    "inferred_hops": next_weak,
+                    "confidence": next_conf,
                 }
             )
-            queue.append((target["key"], next_trail))
+            queue.append((target["key"], next_trail, next_weak, next_conf))
     return found
 
 
@@ -137,6 +149,8 @@ def analyze(
     *,
     with_tests: bool = True,
     min_confidence: float = 0.0,
+    stale_days: int = 30,
+    now: datetime | None = None,
 ) -> Impact:
     """Analyse one change set against an indexed repo.
 
@@ -148,6 +162,8 @@ def analyze(
         raise ValueError("depth must be at least 1")
     if not 0.0 <= min_confidence <= 1.0:
         raise ValueError("min_confidence must be between 0 and 1")
+    if stale_days < 0:
+        raise ValueError("stale_days cannot be negative")
     impact = Impact(repo=repo, depth=depth, min_confidence=min_confidence)
     impact.changed_files = sorted({_normalise(path) for path in files if _normalise(path)})
 
@@ -179,6 +195,8 @@ def analyze(
             entry["via"] = hit["via"]
             entry["edge"] = hit["edge"]["kind"]
             entry["direction"] = hit["direction"]
+            entry["inferred_hops"] = hit["inferred_hops"]
+            entry["confidence"] = round(hit["confidence"], 2)
             affected.append(entry)
             if hit["edge"]["provenance"] == "inferred":
                 inferred_edges.add((hit["edge"]["src"], hit["edge"]["dst"], hit["edge"]["kind"]))
@@ -192,7 +210,93 @@ def analyze(
 
     if with_tests and changed_keys:
         impact.tests = select_tests(graph, changed_keys)
+    impact.stale_days = stale_days
+    _judge(impact, graph, affected, inferred_edges, stale_days, now)
     return impact
+
+
+def _file_ages(graph: Graph, repo: str, paths: list[str], now: datetime | None) -> dict[str, int]:
+    """Days since each file was indexed. Missing files and unreadable timestamps are left out."""
+    ages: dict[str, int] = {}
+    moment = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    for start in range(0, len(paths), 500):
+        chunk = paths[start:start + 500]
+        marks = ",".join("?" * len(chunk))
+        rows = graph.conn.execute(
+            f"SELECT path, indexed_at FROM files WHERE repo = ? AND path IN ({marks})", (repo, *chunk),
+        )
+        for path, stamp in rows:
+            try:
+                seen = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+            except (AttributeError, ValueError):
+                continue
+            ages[path] = max(0, (moment - seen.astimezone(timezone.utc)).days)
+    return ages
+
+
+# A security node reached along an inferred call is a blocker: the reviewer must confirm the call
+# before the reach can be trusted. A plain module or function on an inferred edge is only a caveat.
+STRONG_SECURITY = {"rule", "vulnerability", "endpoint", "control", "identity"}
+
+
+def _judge(impact: Impact, graph: Graph, affected: list[dict], inferred_edges: set, stale_days: int,
+           now: datetime | None) -> None:
+    """Blockers (what must be proven first) and one risk level that states its reason.
+
+    The idea comes from the BlastRadius project (docs/blastradius-alignment.md): a reach is only
+    as good as its weakest evidence and its oldest input, and that must be said, not implied."""
+    paths = sorted({p for p in impact.changed_files if p} | {n.get("path") for n in affected if n.get("path")})
+    ages = _file_ages(graph, impact.repo, paths, now)
+    stale = sorted(((p, d) for p, d in ages.items() if d >= stale_days), key=lambda item: -item[1])
+
+    blockers: list[dict] = []
+    for node in affected:
+        if not node.get("security") or not node.get("inferred_hops"):
+            continue
+        hops = node["inferred_hops"]
+        strong = node.get("kind") in STRONG_SECURITY
+        blockers.append({
+            "kind": "inferred-path",
+            "severity": "high" if strong else "medium",
+            "key": node["key"],
+            "text": (f"The path to {node['name'] or node['key']} ({node.get('kind')}) uses {hops} inferred "
+                     f"edge(s), with confidence {node.get('confidence')}. Call resolution is partial: "
+                     "confirm the call before you rely on this reach."),
+        })
+    for path, days in stale[:5]:
+        blockers.append({
+            "kind": "stale-index", "severity": "medium", "key": path,
+            "text": f"{path} was indexed {days} day(s) ago; re-index before trusting this reach.",
+        })
+    if len(stale) > 5:
+        blockers.append({
+            "kind": "stale-index", "severity": "medium",
+            "text": f"{len(stale) - 5} more file(s) in this reach are older than {stale_days} days.",
+        })
+
+    high = [b for b in blockers if b["severity"] == "high"]
+    if high:
+        level = "high"
+        reason = high[0]["text"]
+    elif blockers:
+        level = "medium"
+        stale_n = sum(1 for b in blockers if b["kind"] == "stale-index")
+        if stale_n:
+            reason = f"{stale_n} file location(s) are older than {stale_days} days."
+        else:
+            reason = f"{len(blockers)} security node(s) are reached only through inferred edges."
+    elif inferred_edges:
+        level = "medium"
+        reason = f"{len(inferred_edges)} inferred edge(s) sit on the reachable paths."
+    else:
+        level = "low"
+        reason = "No weak evidence on the reachable paths."
+    impact.blockers = blockers
+    impact.risk = {
+        "level": level, "reason": reason,
+        "counts": {"blockers": len(blockers), "high": len(high), "stale_files": len(stale),
+                   "inferred_edges": len(inferred_edges), "affected": len(affected)},
+    }
 
 
 def visible_changed_keys(impact: Impact) -> list[str]:
