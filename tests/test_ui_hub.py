@@ -223,7 +223,9 @@ def test_layout_respects_the_ios_safe_areas():
     phone = css.split("(max-height: 480px) and (orientation: landscape)")[1]
     assert "--top: calc(52px + var(--sat))" in phone
     assert "calc(10px + var(--sar))" in phone and "calc(10px + var(--sal))" in phone
-    assert "calc(58px + var(--sab))" in phone
+    # The rail is fixed to the real bottom edge and its own height carries the inset.
+    assert "inset: auto 0 0 0; height: calc(56px + var(--sab))" in css
+    assert "calc(64px + var(--sab))" in css
     # A landscape phone gets the phone layout too, and fields stay at 16 px so iOS does not zoom.
     assert "@media (max-width: 680px), (max-height: 480px)" in css
     assert ".form textarea, .menu select { font-size: 16px; }" in css
