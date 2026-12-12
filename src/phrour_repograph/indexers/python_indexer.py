@@ -34,6 +34,7 @@ from pathlib import Path
 from .. import pydeps
 from ..model import Edge, Node, module_key, symbol_key
 from ..modulemap import canonical_dotted
+from ..paths import relative_path
 from . import Context, web
 
 NAME = "python"
@@ -46,7 +47,7 @@ def matches(path: Path) -> bool:
 
 
 def _dotted(path: Path, root: Path) -> str | None:
-    return canonical_dotted(path.relative_to(root).as_posix())
+    return canonical_dotted(relative_path(path, root).as_posix())
 
 
 def _is_test_file(relative: str) -> bool:

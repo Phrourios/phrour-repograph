@@ -234,8 +234,8 @@ function openPackage(repo, key) {
 async function loadBrief() {
   radar.request();
   if (!mode.get()) $("mode-pick").hidden = false;
-  let d;
-  try { d = await api("posture"); } catch (e) {
+  let d, obs = null;
+  try { [d, obs] = await Promise.all([api("posture"), api("observed").catch(() => null)]); } catch (e) {
     const v = $("brief-verdict");
     v.className = "verdict warn";
     fill(v, el("span", { class: "dot" }), el("div", {}, el("b", {}, "Could not read the store."),
@@ -244,12 +244,13 @@ async function loadBrief() {
     return;
   }
   state.posture = d;
+  state.observed = obs;
   radar.setData(d.repos);
-  renderBrief(d);
+  renderBrief(d, obs);
 }
 loaders.brief = loadBrief;
 
-function renderBrief(d) {
+function renderBrief(d, obs) {
   const pk = d.repos.flatMap((r) => r.packages.map((p) => ({ ...p, repo: r.repo })));
   const called = pk.filter((p) => ringOf(p.evidence) === 0);
   const near = pk.filter((p) => ringOf(p.evidence) === 1);
@@ -269,9 +270,21 @@ function renderBrief(d) {
     el("span", { class: "muted small" }, `${fmt(d.repos.length)} repositories · ${fmt(starts)} entry points · ${fmt(pk.length)} packages · updated ${clock()}`)));
 
   const card = (title, big, sub, color, action, label) => el("article", { class: "card", css: { "--c": color } },
-    el("h3", {}, title), el("b", { class: "big" }, big), el("p", { class: "muted small" }, sub),
+    el("h2", {}, title), el("b", { class: "big" }, big), el("p", { class: "muted small" }, sub),
     action ? el("button", { type: "button", class: "tool", onclick: action }, label) : null);
   const top = called[0] || near[0];
+  const seenHosts = obs && obs.hosts ? obs.hosts : 0;
+  const seenWhen = obs && obs.observed_at && (obs.observed_at.newest || obs.observed_at.oldest);
+  const observedCard = el("article", { class: "card", css: { "--c": "#6ea8ff" } },
+    el("h2", {}, "Observed network"),
+    el("b", { class: "big" }, obs ? fmt(seenHosts) : "–"),
+    el("p", { class: "muted small" }, seenHosts
+      ? `${fmt(obs.services)} services · ${fmt(obs.ai_services)} AI services` + (seenWhen ? ` · updated ${seenWhen}` : "")
+      : "No Photophore import yet."),
+    mode.get() === "expert" ? null : el("p", { class: "muted small" }, "Photophore scanned these hosts; our own observe probes did not."),
+    seenHosts ? null : el("p", { class: "muted small" }, "Import one with ", el("code", {}, "phrour-repograph import-observed FILE"), "."),
+    el("button", { type: "button", class: "tool", onclick: () => show("network"),
+      "aria-label": "Go: open the Network view" }, "Go"));
   fill($("brief-cards"),
     card("Reachable from an entry point", fmt(called.length + near.length),
       called.length ? `${called.slice(0, 3).map((p) => p.name).join(", ")}${called.length > 3 ? " and more" : ""} ${called.length > 1 ? "are" : "is"} called from a handler.` : "Nothing is called from a handler.",
@@ -282,6 +295,7 @@ function renderBrief(d) {
     card("Network", d.hosts.total ? `${fmt(d.hosts.up)}/${fmt(d.hosts.total)}` : "–",
       d.hosts.total ? (d.hosts.down ? `Down: ${d.hosts.down_names.slice(0, 3).join(", ")}${d.hosts.down > 3 ? "…" : ""}` : "Every host answers.") : "No observe run yet.",
       d.hosts.down ? "#f7b83d" : "#5fd38d", () => show("network"), "Open the ping map"),
+    observedCard,
     card("Last 24 hours", fmt(Object.values(ev).reduce((a, b) => a + b, 0)),
       loud ? `${ev.critical} critical, ${ev.high} high.` : "No high or critical change.",
       loud ? "#ff8a5c" : "#6ea8ff", () => show("changes"), "See what changed"));
@@ -494,11 +508,10 @@ $("pal-q").addEventListener("keydown", (ev) => {
   else if (ev.key === "Enter") { ev.preventDefault(); const a = palette.items[palette.at]; if (a) { closePalette(); a.run(); } }
   else if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); closePalette(); }
 });
-$("palette").addEventListener("click", (ev) => { if (ev.target === $("palette")) closePalette(); });
+$("palette").addEventListener("click", (ev) => { if (ev.target === $("palette")) { closePalette(); sheets.restore(); } });
 $("pal-btn").addEventListener("click", openPalette);
 document.addEventListener("keydown", (ev) => {
   if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "k") { ev.preventDefault(); $("palette").hidden ? openPalette() : closePalette(); }
-  if (ev.key === "Escape" && !$("menu").hidden) closeMenu();
 }, true);
 
 // ---------- menu sheet: scope, mode, install, help (and the only scope control on a phone) ----------
@@ -510,7 +523,7 @@ function syncMenuScope() {
 function openMenu() { sheets.last = document.activeElement; syncMenuScope(); $("menu").hidden = false; $("menu-btn").setAttribute("aria-expanded", "true"); $("menu").querySelector("select").focus(); }
 function closeMenu() { $("menu").hidden = true; $("menu-btn").setAttribute("aria-expanded", "false"); }
 $("menu-btn").addEventListener("click", () => ($("menu").hidden ? openMenu() : closeMenu()));
-$("menu").addEventListener("click", (ev) => { if (ev.target === $("menu")) closeMenu(); });
+$("menu").addEventListener("click", (ev) => { if (ev.target === $("menu")) { closeMenu(); sheets.restore(); } });
 $("menu-scope").addEventListener("change", (ev) => setScope(ev.target.value));
 for (const b of document.querySelectorAll("[data-set-mode]")) b.addEventListener("click", () => {
   mode.set(b.dataset.setMode); $("mode-pick").hidden = true;

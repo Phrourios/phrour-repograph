@@ -21,6 +21,7 @@ from .graph import Graph
 from .indexers import docs, infra, python_indexer, rules
 from .model import Edge, Node, printable, repo_key
 from .modulemap import canonical_dotted
+from .paths import relative_path
 from .trust import TrustConfig, TrustConfigError  # noqa: F401 (re-exported for cli)
 
 SKIP_DIRS = {
@@ -103,7 +104,7 @@ def _secret_like(path: Path) -> bool:
 
 
 def _dotted(path: Path, root: Path) -> str | None:
-    return canonical_dotted(path.relative_to(root).as_posix())
+    return canonical_dotted(relative_path(path, root).as_posix())
 
 
 def iter_files(root: Path, ignore=None, on_ignore=None, on_ignore_dir=None):
@@ -542,7 +543,7 @@ def _dependents(root: Path, candidates: list[Path], context: Context, previous: 
     imports bind the package without naming it). A byte search over-selects; it never
     misses a name the indexers would resolve.
     """
-    current = {canonical_path(path.relative_to(root).as_posix()) for path in candidates}
+    current = {canonical_path(relative_path(path, root).as_posix()) for path in candidates}
     gone_or_new = current ^ previous
     if not gone_or_new:
         return set()
@@ -560,7 +561,7 @@ def _dependents(root: Path, candidates: list[Path], context: Context, previous: 
     needles = [token.encode("utf-8", "surrogateescape") for token in sorted(tokens) if token]
     selected: set[str] = set()
     for path in candidates:
-        relative = canonical_path(path.relative_to(root).as_posix())
+        relative = canonical_path(relative_path(path, root).as_posix())
         if relative in only:
             continue
         dotted = canonical_dotted(relative)
@@ -658,7 +659,7 @@ def index_repository(
     # to hide a file from the graph.
     first_raw: dict[str, str] = {}
     for path in candidates:
-        raw_relative = path.relative_to(root).as_posix()
+        raw_relative = relative_path(path, root).as_posix()
         relative = canonical_path(raw_relative)
         clash = first_raw.get(relative)
         if clash is not None and clash != raw_relative:

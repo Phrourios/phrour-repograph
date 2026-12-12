@@ -263,6 +263,16 @@ class App:
         self._atlas_cache = {cache_key: data}
         return data
 
+    def api_observed(self, params: dict) -> dict:
+        """What Photophore imports put in the store: the same summary as `observed --json`."""
+        from phrour_repograph.photophore_bridge import observed_report
+
+        graph = self._graph()
+        try:
+            return observed_report(graph.conn)
+        finally:
+            graph.close()
+
     def api_reach(self, params: dict) -> dict:
         """The bridge reach document for one repository: endpoint-to-dependency chains."""
         from phrour_repograph.bridge import BridgeError, build_reach

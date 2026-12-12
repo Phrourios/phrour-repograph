@@ -17,6 +17,8 @@ import sys
 import tomllib
 from pathlib import Path
 
+from .paths import relative_path
+
 ECOSYSTEM = "PyPI"
 
 # Import names whose distribution name differs. Short on purpose: a wrong entry is a wrong
@@ -139,9 +141,12 @@ def scan_manifests(root: Path, files: list[Path]) -> tuple[dict, dict, str]:
     declared: dict[str, dict] = {}
     scripts: dict[str, str] = {}
     digest = hashlib.sha256()
-    manifests = sorted(
-        (path.relative_to(root).as_posix(), path) for path in files if _is_manifest(path.relative_to(root).as_posix())
-    )
+    manifests: list[tuple[str, Path]] = []
+    for path in files:
+        relative = relative_path(path, root).as_posix()
+        if _is_manifest(relative):
+            manifests.append((relative, path))
+    manifests.sort()
     for relative, path in manifests:
         try:
             raw = path.read_bytes()

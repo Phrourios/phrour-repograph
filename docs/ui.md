@@ -3,6 +3,18 @@
 `phrour-repograph serve-ui` (or `up`) serves one page on loopback. It reads the stores and never
 writes them. Publish it to other devices with `tailscale serve`, not by binding another address.
 
+## Showcase
+
+![Impact for one changed file](../assets/screenshots/impact.png)
+
+*Impact: one changed file, 661 affected nodes, 247 tests to run, and a medium risk with its reason
+(495 inferred edges on the path, one blocker).*
+
+![Network: the probe ping map and the Photophore inventory](../assets/screenshots/network.png)
+
+*Network: our probe ping map, and below it the Photophore observed inventory with its host, ports
+and AI services, kept separate on purpose.*
+
 ## Two ways to use it
 
 The first visit asks how you want to work. Change it later in the menu (the dots at the top
@@ -71,6 +83,41 @@ reach, changed files and tests. It also has two copy buttons: the PR comment (Ma
 
 Limits: one review indexes at a time (others wait), the server keeps the last 12 jobs, and a ref
 must be a plain branch, tag or commit name (no leading `-`, no `..`).
+
+### Network: observed imports, drift and history
+
+`import-observed` replaces every `*:observed:*` node with Photophore's inventory. Before it
+writes, it compares the incoming inventory with the nodes it will replace, and it records the
+real changes in `history.db`. These are the same `events` rows that `record` fills, so the
+Changes view shows them:
+
+| Change | Type | Severity |
+|---|---|---|
+| A host appeared | `observed.host` | info |
+| A host left | `observed.host` | low |
+| An AI service appeared | `observed.service` | medium |
+| An AI service went away | `observed.service` | low |
+
+The title and the subject are one line each. An address or a port is data in the event detail,
+never markup. A title carries only the address or the `address:port` label. An identical import
+writes no event.
+
+`phrour-repograph --db DB observed [--file INVENTORY] [--json]` prints what the store knows from
+these imports, read-only: the host, port, service and AI service counts, the oldest and newest
+`observed_at`, and one row per host with its ports, service names and AI ports. With `--file` it
+also validates that inventory and shows the drift that the next import would record, without
+writing. It exits 2 on an unreadable file or graph. It reads the main database file only, so a
+WAL that a crashed writer left is not applied; `doctor` reports such a sidecar. The contract with
+Photophore stays in `docs/photophore-bridge.md`, a byte copy of Photophore's file, and this
+section does not change it.
+
+The page reads the same summary from `GET /api/observed`, which is read-only and answers with zero
+hosts when nothing is imported. The Network view shows it in a separate "Photophore inventory"
+panel under the ping map's host list, labelled "observed via Photophore": one row per host with
+its ports, service names and AI ports, plus the newest `observed_at`. A row opens the
+`host:observed:<address>` node in the inspector. The empty state names the
+`phrour-repograph import-observed FILE` command. The Brief carries a compact "Observed network"
+card with the host, service and AI counts and the same timestamp; its Go button opens Network.
 
 ## Command palette
 

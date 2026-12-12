@@ -58,6 +58,39 @@ def _private_cache(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
 
 
+def _import_observed(db: Path) -> None:
+    """Put one Photophore inventory into the store, as `import-observed` would."""
+    from phrour_repograph.graph import Graph
+    from phrour_repograph.photophore_bridge import import_observed
+
+    document = {
+        "schema": "photophore.observed-inventory",
+        "schema_version": "1.0",
+        "generator": {"name": "photophore", "version": "0.1.0"},
+        "site": "home",
+        "observed_at": "2026-12-12T16:32:59Z",
+        "provenance": "observed",
+        "hosts": [{
+            "address": "192.168.1.40",
+            "mac": "",
+            "vendor": "",
+            "ports": [
+                {"port": 22, "protocol": "tcp", "service": "ssh", "product": "OpenSSH",
+                 "version": "9.6p1", "ai_service": False},
+                {"port": 11434, "protocol": "tcp", "service": "http", "product": "ollama",
+                 "version": "", "ai_service": True},
+            ],
+        }],
+    }
+    source = db.parent / "observed-inventory.json"
+    source.write_text(json.dumps(document), encoding="utf-8")
+    graph = Graph(db)
+    try:
+        import_observed(graph, source)
+    finally:
+        graph.close()
+
+
 def _get(url: str):
     try:
         with urllib.request.urlopen(url, timeout=5) as response:
@@ -127,6 +160,45 @@ def test_posture_ranks_packages_by_distance_to_an_entry_point(gitrepo):
     # Cached per repository: a second call is the same answer without a rebuild.
     assert app.api_posture({})["repos"] == posture["repos"]
     assert hashlib.sha256(db.read_bytes()).hexdigest() == before
+
+
+def test_observed_api_reports_the_import_and_an_empty_store(gitrepo):
+    _, db = gitrepo
+    app = App(db)
+    empty = app.api_observed({})
+    assert (empty["hosts"], empty["ports"], empty["services"], empty["ai_services"]) == (0, 0, 0, 0)
+    assert empty["rows"] == [] and empty["observed_at"] == {"oldest": None, "newest": None}
+
+    _import_observed(db)
+    before = hashlib.sha256(db.read_bytes()).hexdigest()
+    report = app.api_observed({})
+    assert (report["hosts"], report["ports"], report["services"], report["ai_services"]) == (1, 2, 2, 1)
+    assert report["observed_at"] == {"oldest": "2026-12-12T16:32:59Z", "newest": "2026-12-12T16:32:59Z"}
+    row = report["rows"][0]
+    assert row == {"address": "192.168.1.40", "ports": [22, 11434],
+                   "services": ["OpenSSH", "ollama"], "ai_services": [11434],
+                   "observed_at": "2026-12-12T16:32:59Z"}
+    assert hashlib.sha256(db.read_bytes()).hexdigest() == before  # read-only
+
+
+def test_observed_api_is_get_only(gitrepo):
+    _, db = gitrepo
+    _import_observed(db)
+    server = build_server(db, "127.0.0.1", 0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        status, headers, body = _get(base + "/api/observed")
+        assert status == 200 and headers["Content-Type"] == "application/json"
+        assert json.loads(body)["hosts"] == 1
+        for method in ("POST", "PUT", "DELETE"):
+            request = urllib.request.Request(base + "/api/observed", data=b"", method=method)
+            with pytest.raises(urllib.error.HTTPError) as caught:
+                urllib.request.urlopen(request, timeout=5)
+            assert caught.value.code == 405
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 def test_refs_lists_branches_and_refuses_unknown_repositories(gitrepo):

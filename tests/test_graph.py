@@ -173,6 +173,8 @@ def test_open_readonly_refuses_an_uncheckpointed_wal_in_a_read_only_folder(tmp_p
 
     from phrour_repograph.graph import UncheckpointedStore
 
+    if not hasattr(os, "geteuid"):
+        pytest.skip("folder modes are POSIX only; Windows ignores them")
     if os.geteuid() == 0:
         pytest.skip("root ignores the folder mode")
     db = tmp_path / "db" / "graph.db"

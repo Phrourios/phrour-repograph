@@ -7,7 +7,6 @@ failure the caller asked for, 2 a usage error.
 from __future__ import annotations
 
 import argparse
-import os
 import shlex
 import json
 import sys
@@ -20,6 +19,7 @@ from .impact import HIGHLIGHT_KINDS, analyze, changed_files_from_git, is_securit
 from .index import canonical_path, index_repository, index_workspace, iter_files, repo_identity, sha256_file
 from .trust import TrustConfig, TrustConfigError, load_trust
 from .model import printable
+from .paths import relative_path
 from .recipes import detections, tests_for, uncovered
 from .report import build_record, write_record
 from .select_tests import select as select_tests
@@ -56,15 +56,9 @@ def _repo_relative(files: list[str], root: Path) -> list[str]:
         candidate = Path(raw)
         if candidate.is_absolute():
             try:
-                candidate = candidate.resolve().relative_to(root)
+                candidate = relative_path(candidate, root)
             except (ValueError, OSError):
-                # Windows compares paths case-insensitively; retry with normalised case.
-                try:
-                    rel = os.path.relpath(os.path.normcase(str(candidate)), os.path.normcase(str(root)))
-                    if not rel.startswith(".."):
-                        candidate = Path(rel)
-                except (ValueError, OSError):
-                    pass
+                pass  # outside the repo: kept as given, so the miss stays visible
         out.append(str(candidate).replace("\\", "/"))
     return out
 
@@ -532,7 +526,7 @@ def _stale_paths(graph: Graph, root: Path, repo: str, ignore=None) -> list[str]:
     seen: set[str] = set()
     for path in iter_files(root, ignore=ignore):
         try:
-            raw_relative = path.relative_to(root).as_posix()
+            raw_relative = relative_path(path, root).as_posix()
         except ValueError:
             continue
         # the store keys file records NFC-canonical (index.canonical_path): look them

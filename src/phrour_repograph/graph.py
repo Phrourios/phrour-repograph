@@ -231,6 +231,29 @@ def _has_fts5() -> bool:
         probe.close()
 
 
+def pending_sidecars(path: str | Path) -> dict[str, int]:
+    """Bytes held by a `-wal` or `-journal` next to `path`; empty when none holds data."""
+    target = Path(path)
+    out: dict[str, int] = {}
+    for suffix in ("-wal", "-journal"):
+        side = target.with_name(target.name + suffix)
+        try:
+            size = side.stat().st_size
+        except OSError:
+            size = 0
+        if size:
+            out[suffix] = size
+    return out
+
+
+def _sidecar_refusal(target: Path, suffix: str, size: int) -> Exception:
+    side = target.with_name(target.name + suffix)
+    return UncheckpointedStore(
+        f"{target} has a {suffix} file with {size} bytes that this read cannot apply; "
+        f"copy {target.name} and {side.name} into a writable folder and open the copy"
+    )
+
+
 def _check_user_version(conn: sqlite3.Connection) -> None:
     stored = conn.execute("PRAGMA user_version").fetchone()[0]
     legacy = conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='edges'").fetchone()
@@ -298,20 +321,18 @@ class Graph:
         # WAL, which would silently show stale rows or "no such table".
         query = "?mode=ro"
         if immutable is True:
+            # immutable ignores sidecars; refuse rather than show stale rows to a caller
+            # that forgot the check.
+            pending = pending_sidecars(target)
+            if pending:
+                suffix, size = next(iter(pending.items()))
+                raise _sidecar_refusal(target, suffix, size)
             query = "?mode=ro&immutable=1"
         elif immutable is None and not os.access(target.parent, os.W_OK):
-            for suffix in ("-wal", "-journal"):
-                side = target.with_name(target.name + suffix)
-                try:
-                    pending = side.stat().st_size
-                except OSError:
-                    pending = 0
-                if pending:
-                    raise UncheckpointedStore(
-                        f"{target} has a {suffix} file with {pending} bytes that a read-only "
-                        f"folder cannot apply; copy {target.name} and {side.name} into a "
-                        f"writable folder and open the copy"
-                    )
+            pending = pending_sidecars(target)
+            if pending:
+                suffix, size = next(iter(pending.items()))
+                raise _sidecar_refusal(target, suffix, size)
             query = "?mode=ro&immutable=1"
         graph.conn = sqlite3.connect(target.resolve().as_uri() + query, uri=True)
         graph.conn.row_factory = sqlite3.Row

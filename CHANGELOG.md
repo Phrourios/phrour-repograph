@@ -9,6 +9,56 @@ All notable changes to this project are documented here. The format follows
   dependency (classification, code evidence level, installed version, services, source file,
   engine version and record id). The advisory box shows the ExploitGraph answer as badges and
   names the source. Tests: `tests/test_ui_hub.py`.
+
+## [0.3.1] - 2026-12-12
+
+An independent review of 0.3.0 found six defects; each fix has a test.
+
+### Fixed
+- `observed` always opened the store `immutable=1`, so a pending `-wal` was ignored and the
+  report could show stale rows or fail. The open now refuses `immutable` when a sidecar holds
+  data, and `observed` applies the WAL instead.
+- `import-observed` crashed with a traceback on a `history.db` from another schema. It now
+  prints one line and exits 2.
+- `observed` counted ports and services that its rows could not show. Counts and rows now come
+  from the same data.
+- A gone host with unreadable attrs was reported by a stale name, not its address.
+- The Windows case-insensitive path fallback lowercased graph keys. It keeps the original case.
+- `doctor` and `open_readonly` each had their own sidecar check; both use one helper now.
+
+### Changed
+- The README is 87 lines: one hero image, the four answers, quick start, both bridges, the
+  local promise. The Impact and Network images moved to `docs/ui.md`.
+
+## [0.3.0] - 2026-12-12
+This release includes the 0.2.0 milestone (2026-12-11), which was tagged internally but never
+published, so PyPI moves from 0.1.3 to 0.3.0. Added since 0.2.0: the live security graph UI
+(Brief, Atlas, Impact, Review, PWA), `watch`, `up`, `review`, and the Photophore bridge with drift.
+
+### Added (release day, 2026-12-12)
+- `doctor`: eight read-only checks (Python, store and schema, sidecars, writer lock, disk,
+  observe config, port, optional extras), one line each, exit 0 / 1 (warnings) / 2 (failure).
+- Photophore drift: an import writes `observed.host` (info when a host appeared, low when it
+  left) and `observed.service` (medium when an AI service appeared, low when it went away)
+  events to the Changes feed only when something changed. The read-only `observed` command
+  shows the inventory and the drift the next import would write.
+- The UI shows the Photophore inventory: a Network panel labelled "observed via Photophore"
+  next to the ping map, and a Brief card with counts and freshness.
+- A pull-request workflow runs `review --fail-on high` and uploads the JSON; install-prompt
+  screenshots in the manifest; the README gains a live banner and Brief, Impact and Network
+  showcase images.
+- Accessibility: contrast and keyboard fixes; axe-core serious impacts went from 70 to 0 across
+  48 runs, with a skip link, focus restore and `aria-pressed` state.
+
+### Fixed (release day, 2026-12-12)
+- Windows: repository-relative paths handle 8.3 short names (`paths.relative_path`), fixing
+  review, ignore rules and the Python indexer. The loopback classifier documents Windows'
+  `filtered` answer for a refused connect.
+- Safety review: six findings, including a read-only store with an uncheckpointed WAL or journal
+  now refused instead of read stale, a 32 MiB cap and writer lock on `import-findings`, a 400 for
+  too many query fields, fetch-metadata checks for git routes, and unique review cache temp files.
+- The release build installs the `[dev]` extra, so the SEF validator test can run.
+
 - UI in Safari: `-webkit-backdrop-filter` on every blurred surface, the Attack paths repository
   picker no longer zooms on iOS, and the Help and Menu sheets scroll inside the screen on
   landscape phones.

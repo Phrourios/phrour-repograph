@@ -454,7 +454,7 @@ def record(graph_path: str | Path, store: HistoryStore, *, observations: str | P
                 )
             # Feeds read newest id first: insert the least severe first so the worst leads.
             for event in reversed(events):
-                _insert_event(conn, event, snapshot=snap, at=now)
+                insert_event(conn, event, snapshot=snap, at=now)
             summary["events"] = len(events)
             conn.execute("DELETE FROM state")
             conn.executemany(
@@ -489,12 +489,17 @@ def _hashes(op: str, item, old) -> tuple[str | None, str | None]:
     return (before["hash"] if before is not None else None), item.hash
 
 
-def _insert_event(conn, event: dict, *, snapshot=None, run=None, at: str) -> None:
+def insert_event(conn, event: dict, *, snapshot=None, run=None, at: str | None = None) -> None:
+    """Write one ranked event to the `events` table. `at` defaults to now.
+
+    Public so the Photophore bridge can add observed drift to the same feed without
+    repeating this SQL.
+    """
     conn.execute(
         "INSERT INTO events(snapshot, run, at, severity, type, repo, subject, owner, title, detail)"
         " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (snapshot, run, event.get("at", at), event["severity"], event["type"], event.get("repo", ""),
-         event.get("subject", ""), event.get("owner") or "", event["title"],
+        (snapshot, run, event.get("at") or at or _now(), event["severity"], event["type"],
+         event.get("repo", ""), event.get("subject", ""), event.get("owner") or "", event["title"],
          json.dumps(event.get("detail", {}), sort_keys=True)),
     )
 
@@ -672,13 +677,13 @@ def _observe_events(conn, observations: Path) -> int:
                         "detail": {"address": host["address"], "target": target}}
                 up = any(s == "open" for s in host["states"])
                 if host["closed"] and not up:
-                    _insert_event(conn, {**base, "severity": "high", "type": "host.down",
+                    insert_event(conn, {**base, "severity": "high", "type": "host.down",
                                          "title": f"{label} stopped answering (ports {_ports(host['closed'])})",
                                          "detail": {**base["detail"], "ports": host["closed"]}},
                                   run=run["id"], at=run["finished"])
                     written += 1
                 elif host["closed"]:
-                    _insert_event(conn, {**base, "severity": "medium", "type": "port.closed",
+                    insert_event(conn, {**base, "severity": "medium", "type": "port.closed",
                                          "title": f"{label}: port {_ports(host['closed'])} stopped answering",
                                          "detail": {**base["detail"], "ports": host["closed"]}},
                                   run=run["id"], at=run["finished"])
@@ -686,7 +691,7 @@ def _observe_events(conn, observations: Path) -> int:
                 if host["opened"]:
                     # A port that was closed and now answers is the change a SOC wants first.
                     back = len(host["opened"]) == len(host["states"])
-                    _insert_event(conn, {**base, "severity": "medium" if back else "high",
+                    insert_event(conn, {**base, "severity": "medium" if back else "high",
                                          "type": "host.up" if back else "port.opened",
                                          "title": f"{label} answers again" if back
                                          else f"{label}: port {_ports(host['opened'])} now answers",
@@ -694,7 +699,7 @@ def _observe_events(conn, observations: Path) -> int:
                                   run=run["id"], at=run["finished"])
                     written += 1
                 if host["new"]:
-                    _insert_event(conn, {**base, "severity": "info", "type": "target.new",
+                    insert_event(conn, {**base, "severity": "info", "type": "target.new",
                                          "title": f"Now watching {label} (ports {_ports(host['new'])})",
                                          "detail": {**base["detail"], "ports": host["new"]}},
                                   run=run["id"], at=run["finished"])
