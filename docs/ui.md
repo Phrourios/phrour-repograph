@@ -88,6 +88,14 @@ WAL that a crashed writer left is not applied; `doctor` reports such a sidecar. 
 Photophore stays in `docs/photophore-bridge.md`, a byte copy of Photophore's file, and this
 section does not change it.
 
+The page reads the same summary from `GET /api/observed`, which is read-only and answers with zero
+hosts when nothing is imported. The Network view shows it in a separate "Photophore inventory"
+panel under the ping map's host list, labelled "observed via Photophore": one row per host with
+its ports, service names and AI ports, plus the newest `observed_at`. A row opens the
+`host:observed:<address>` node in the inspector. The empty state names the
+`phrour-repograph import-observed FILE` command. The Brief carries a compact "Observed network"
+card with the host, service and AI counts and the same timestamp; its Go button opens Network.
+
 ## Command palette
 
 `Ctrl+K` (or the lines button at the top) lists every view, the common actions (review, copy the

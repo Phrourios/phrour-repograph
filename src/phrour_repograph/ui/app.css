@@ -296,6 +296,16 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
 .port.denied { color: var(--dim); }
 .spark { width: 54px; height: 14px; display: block; }
 .spark polyline { stroke-width: 1.3; }
+/* Photophore inventory: a second source beside the ping map, never drawn on its canvas. */
+.obs-head { border-top: 1px solid var(--rule); margin-top: 10px; padding-top: 16px; }
+.obs-head h2 { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px;
+  font-size: 13px; font-weight: 500; color: var(--soft); }
+.obs-head .src { font: 10.5px var(--mono); color: var(--teal); }
+.obs-list { display: flex; flex-direction: column; gap: 6px; padding: 6px 12px 40px; }
+.obs-list code { font: 11.5px var(--mono); color: var(--teal); }
+.obs-host .h b { font: 600 13px var(--mono); }
+.obs-host .svc { margin-top: 6px; overflow-wrap: anywhere; }
+.obs-host .port.ai { color: var(--teal); border-color: rgba(79, 214, 207, 0.35); }
 
 /* ---------- inspector ---------- */
 .inspector {
