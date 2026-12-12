@@ -25,8 +25,8 @@ import sys
 import time
 from pathlib import Path
 
-from .graph import Graph
-from .history import SEVERITY_RANK, HistoryStore, insert_event
+from .graph import Graph, UncheckpointedStore, pending_sidecars
+from .history import SEVERITY_RANK, HistoryError, HistoryStore, insert_event
 from .model import Edge, Node, printable
 
 SCHEMA = "photophore.observed-inventory"
@@ -222,10 +222,14 @@ def _node_address(node) -> str:
     address = attrs.get("address")
     if isinstance(address, str) and address:
         return address
+    key = _key_of(node)
+    prefix = "host:observed:"
+    if key.startswith(prefix) and len(key) > len(prefix):
+        return key[len(prefix):]
     name = node.get("name") if isinstance(node, dict) else node.name
     if isinstance(name, str) and name:
         return name
-    return _key_of(node).rsplit(":", 1)[-1]
+    return key.rsplit(":", 1)[-1]
 
 
 def _service_label(node) -> str:
@@ -400,7 +404,7 @@ def _cmd_import_observed(args) -> int:
         graph = Graph(args.db)
         try:
             summary = import_observed(graph, args.file)
-        except (ObservedError, OSError) as exc:
+        except (ObservedError, HistoryError, OSError) as exc:
             print(f"phrour-repograph: {printable(str(exc))}", file=sys.stderr)
             return 2
         finally:
@@ -470,6 +474,10 @@ def observed_report(conn) -> dict:
         row["services"] = sorted(set(row["services"]))
         row["ai_services"] = sorted(set(row["ai_services"]))
         out_rows.append(row)
+    # A count must match the rows it summarises: an orphan port node with unreadable attrs
+    # cannot be listed, so it must not be counted either.
+    ports = sum(len(row["ports"]) for row in out_rows)
+    services = sum(len(row["services"]) for row in out_rows)
     return {
         "hosts": len(out_rows),
         "ports": ports,
@@ -489,8 +497,14 @@ def _cmd_observed(args) -> int:
         print(f"next: phrour-repograph --db {args.db} init", file=sys.stderr)
         return 2
     try:
-        # immutable: no -wal or -shm is created, so a read changes no file or mtime.
-        graph = Graph.open_readonly(args.db, immutable=True)
+        # No sidecar data: open immutable, so the read creates no `-shm` and changes no mtime.
+        # A pending WAL must be applied instead, or the report would show stale rows.
+        immutable = None if pending_sidecars(args.db) else True
+        graph = Graph.open_readonly(args.db, immutable=immutable)
+    except UncheckpointedStore as exc:
+        print(f"phrour-repograph: {printable(str(exc))}", file=sys.stderr)
+        print("next: phrour-repograph --db %s doctor" % args.db, file=sys.stderr)
+        return 2
     except (OSError, ValueError, RuntimeError, sqlite3.DatabaseError) as exc:
         print(f"phrour-repograph: cannot read {printable(str(args.db))}: {printable(str(exc))} -",
               file=sys.stderr)

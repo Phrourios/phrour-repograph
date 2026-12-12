@@ -30,7 +30,12 @@ def relative_path(path: str | Path, root: str | Path) -> Path:
         return inner.resolve().relative_to(outer.resolve())
     except (ValueError, OSError):
         pass
-    rel = os.path.relpath(os.path.normcase(str(inner)), os.path.normcase(str(outer)))
-    if rel == os.pardir or rel.startswith(os.pardir + os.sep):
-        raise ValueError(f"{str(inner)!r} is not in the subpath of {str(outer)!r}")
-    return Path(rel)
+    # Compare each part case-insensitively for the prefix, then return the original parts:
+    # os.path.relpath(normcase(...)) would lowercase the names on Windows and corrupt graph keys.
+    inner_parts = Path(str(inner)).parts
+    outer_parts = Path(str(outer)).parts
+    norm_inner = [os.path.normcase(part) for part in inner_parts]
+    norm_outer = [os.path.normcase(part) for part in outer_parts]
+    if len(norm_inner) > len(norm_outer) and norm_inner[: len(norm_outer)] == norm_outer:
+        return Path(*inner_parts[len(norm_outer):])
+    raise ValueError(f"{str(inner)!r} is not in the subpath of {str(outer)!r}")

@@ -22,6 +22,7 @@ from .graph import (
     StoreVersionError,
     UncheckpointedStore,
     UntrustedDatabaseError,
+    pending_sidecars,
 )
 
 MIN_PYTHON = (3, 11)
@@ -61,7 +62,7 @@ def _check_store(db: Path) -> dict:
         )
     # immutable=1 keeps the folder untouched (no -shm/-wal created). Only safe when no
     # sidecar holds data, so fall back to the normal read-only open in that case.
-    pending = any(size for size in _sidecar_sizes(db).values() if size)
+    pending = bool(pending_sidecars(db))
     try:
         graph = Graph.open_readonly(db, immutable=True if not pending else None)
     except (StoreVersionError, UntrustedDatabaseError, UncheckpointedStore, sqlite3.Error, OSError) as exc:
