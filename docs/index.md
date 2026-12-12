@@ -10,3 +10,4 @@ Project documents. The README is the entry point; these files carry the detail.
 | `exploitgraph-bridge.md` | The reach document and `import-findings`: the contract with ExploitGraph. |
 | `review.md` | `review`: what a pull request does to the graph, and the CI setup. |
 | `ui.md` | The web UI: Brief, Review, palette, modes, installing it as an app. |
+| `blastradius-alignment.md` | What the BlastRadius project has that our Impact view should adopt. |
