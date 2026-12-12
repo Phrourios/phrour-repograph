@@ -5,6 +5,11 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- `observe` keeps the newest 200 runs in `observations.db` and prunes the rest with their rows
+  (`--keep-runs N`, 0 keeps all). 37 targets every 5 minutes had grown the file without bound.
+- A store on a read-only folder opens immutable in `Graph.open_readonly`, so exports and
+  `serve-ui` work there instead of failing on SQLite's WAL sidecar.
+- `serve-ui` no longer writes a log line per `/api/pulse` poll; errors are still logged.
 ### Added (Photophore bridge, 2026-12-12)
 - `import-observed FILE` reads Photophore's `observed-inventory.json` (schema
   `photophore.observed-inventory`, version 1.0; anything else is refused) into

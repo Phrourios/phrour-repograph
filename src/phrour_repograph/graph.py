@@ -282,7 +282,10 @@ class Graph:
             raise FileNotFoundError(f"no such database: {target}")
         graph = cls.__new__(cls)
         graph.path = target
-        graph.conn = sqlite3.connect(target.resolve().as_uri() + "?mode=ro", uri=True)
+        # WAL needs a -shm file next to the store. On a read-only folder SQLite cannot create it,
+        # so open immutable: correct for a store nobody can write, and it never touches the file.
+        query = "?mode=ro" if os.access(target.parent, os.W_OK) else "?mode=ro&immutable=1"
+        graph.conn = sqlite3.connect(target.resolve().as_uri() + query, uri=True)
         graph.conn.row_factory = sqlite3.Row
         graph.conn.execute("PRAGMA query_only = ON")
         graph.conn.execute("PRAGMA busy_timeout=5000")

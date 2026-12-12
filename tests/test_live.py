@@ -434,3 +434,50 @@ def test_ui_serves_the_graph_engine_and_new_endpoints_read_only(ui):
     assert _get(base + "/api/reach")[0] == 400
     assert _get(base + "/api/map?history=999")[0] == 400
     assert (_sha(store), store.stat().st_mtime_ns) == before
+
+
+def test_observations_keep_only_the_newest_runs(tmp_path: Path, store: Path):
+    """37 targets every 5 minutes is ~250k rows a month: a run prunes what is older than keep_runs."""
+    import ipaddress
+
+    from phrour_repograph.observe import ObservationStore, ObserveConfig, Target, run
+
+    config = ObserveConfig(allow=[ipaddress.ip_network("127.0.0.0/8")], timeout=0.1,
+                           targets=[Target("127.0.0.1", (9,))])
+
+    def prober(ip, port, timeout):  # no network in the test
+        return "open", 1.0, None
+
+    observations = ObservationStore(tmp_path / "store" / "observations.db")
+    try:
+        for _ in range(5):
+            run(config, observations, prober=prober, keep_runs=2)
+        runs = observations.conn.execute("SELECT COUNT(*) FROM runs").fetchone()[0]
+        rows = observations.conn.execute("SELECT COUNT(DISTINCT run_id) FROM observations").fetchone()[0]
+        orphans = observations.conn.execute(
+            "SELECT COUNT(*) FROM observations WHERE run_id NOT IN (SELECT id FROM runs)").fetchone()[0]
+    finally:
+        observations.close()
+    assert runs == 2
+    assert rows == 2
+    assert orphans == 0
+
+
+def test_read_only_store_folder_opens_immutable(tmp_path: Path, store: Path):
+    """WAL needs a writable -shm sidecar; on a read-only folder the store opens immutable instead."""
+    import os
+
+    from phrour_repograph.graph import Graph
+
+    if os.geteuid() == 0:
+        pytest.skip("root ignores the folder mode")
+    os.chmod(store.parent, 0o500)
+    try:
+        graph = Graph.open_readonly(store)
+        try:
+            stats = graph.stats()
+        finally:
+            graph.close()
+    finally:
+        os.chmod(store.parent, 0o700)
+    assert stats["nodes"]

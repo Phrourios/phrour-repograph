@@ -711,7 +711,11 @@ def make_handler(app: App, allowed_hosts: set[str]):
         sys_version = ""
 
         def log_message(self, fmt, *args):  # stderr only, one line per request
-            sys.stderr.write("serve-ui: " + (fmt % args) + "\n")
+            line = fmt % args
+            # An open page polls /api/pulse every 5 s; log it only when it is not a plain 200.
+            if "/api/pulse" in line and " 200 " in line:
+                return
+            sys.stderr.write("serve-ui: " + line + "\n")
 
         def _host_ok(self) -> bool:
             host = (self.headers.get("Host") or "").strip().lower()
