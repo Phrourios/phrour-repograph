@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>PhrourRepograph</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="mark" aria-hidden="true">[■]</span> PhrourRepograph</div>
+  <div class="meta" id="meta">loading…</div>
+</header>
+<nav class="tabs" role="tablist">
+  <button data-tab="overview" class="on">Overview</button>
+  <button data-tab="explore">Explore</button>
+  <button data-tab="impact">Impact</button>
+  <button data-tab="network">Network</button>
+  <button data-tab="advisories">Advisories</button>
+</nav>
+<main>
+  <section id="overview" class="pane on">
+    <div class="cards" id="counts"></div>
+    <h2>Security lens</h2>
+    <div id="lens" class="lens"></div>
+    <h2>Repositories</h2>
+    <table class="grid" id="repos"><thead><tr><th>Repository</th><th>Files</th><th>Nodes</th></tr></thead><tbody></tbody></table>
+  </section>
+
+  <section id="explore" class="pane">
+    <form id="search-form" class="row">
+      <input id="q" type="search" placeholder="Search nodes: login, Dockerfile, T1059, requests…" autocomplete="off">
+      <select id="mode"><option value="text">Text</option><option value="semantic">Semantic (ranked)</option></select>
+      <button type="submit">Search</button>
+    </form>
+    <ul id="results" class="list"></ul>
+    <div class="split">
+      <canvas id="canvas" aria-label="Neighbourhood graph"></canvas>
+      <aside id="detail" class="detail"><p class="muted">Pick a node to see its edges.</p></aside>
+    </div>
+  </section>
+
+  <section id="impact" class="pane">
+    <form id="impact-form" class="stack">
+      <label>Repository <select id="impact-repo"></select></label>
+      <label>Changed files (one per line, repo-relative)<textarea id="impact-files" rows="4" placeholder="src/app/auth.py"></textarea></label>
+      <label>Depth <input id="impact-depth" type="number" min="1" max="5" value="2"></label>
+      <button type="submit">Run impact</button>
+    </form>
+    <div id="impact-out"></div>
+  </section>
+
+  <section id="network" class="pane">
+    <p class="muted" id="net-run"></p>
+    <div id="hosts" class="hosts"></div>
+    <h2>Declared assets</h2>
+    <table class="grid" id="assets"><thead><tr><th>Kind</th><th>Name</th><th>Ports</th><th>Repository</th></tr></thead><tbody></tbody></table>
+  </section>
+
+  <section id="advisories" class="pane">
+    <p class="muted">Advisories come from ExploitGraph through <code>import-findings</code>. Package level unless a reach chain says more.</p>
+    <div id="adv"></div>
+  </section>
+</main>
+<div id="toast" class="toast" hidden></div>
+<script src="/app.js"></script>
+</body>
+</html>

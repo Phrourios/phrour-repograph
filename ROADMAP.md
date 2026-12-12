@@ -72,10 +72,12 @@ Order of work: M1 and M4 in parallel, then M2, M3, M5, M6.
   across every endpoint, and the same query returns byte-identical JSON twice.
 - **M2. Observed state (`observe`).** Opt-in liveness checks: TCP connect to the hosts and ports
   already in the graph, plus an operator allowlist of CIDRs in the operator config (never read
-  from an indexed repository). A built-in deny list (the lab Kali VM at 10.0.0.184 among them)
-  wins over the allowlist. No payloads, no banner grabs, no port sweeps outside the graph: a
-  probe opens and closes one connection. Results go to a separate `observations` table with a
-  timestamp, never into `nodes` or `edges`, so `export` stays byte-stable.
+  from an indexed repository). A built-in deny list (cloud metadata, multicast, reserved) and the
+  operator deny list win over the allowlist; the omarchy deployment denies the lab Kali VM. No
+  payloads, no banner grabs, no port sweeps: a probe opens and closes one connection. Results go
+  to their own file, `observations.db`, never into `graph.db`, so `export` stays byte-stable.
+  (2026-12-11: "separate table" became "separate file"; the Kali entry moved to the operator
+  config because a shipped product must not carry one lab's address.)
   *Check:* a test proves a denied address is never connected to, even when allowlisted; a run
   against a local listener records `open`, a closed port records `closed`, and `export` output
   is unchanged before and after `observe`.

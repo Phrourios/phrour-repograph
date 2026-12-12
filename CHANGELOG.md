@@ -5,6 +5,19 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added (0.3.0 M1-M3, the live layers)
+- `serve-ui`: a standard-library web view over one store. Binds loopback only and refuses any
+  other address, checks the Host header (`--allow-host` for the `tailscale serve` name), answers
+  GET and HEAD only, opens every store read-only, and sends a strict CSP. Views: overview and
+  security lens, graph explorer with a deterministic layout, blast-radius desk, network map,
+  advisories.
+- `observe`: opt-in TCP reachability of the targets in the operator config `[observe]`. One
+  connect per port, nothing sent. A built-in deny list and the operator deny list win over the
+  allow list; no allow list means no probes. Results go to `observations.db`.
+- `embed` and `search --semantic`: a ranked side index in `vectors.db`. The `hash` backend is
+  stdlib and deterministic; `fastembed` comes with the optional `[vectors]` extra. No
+  deterministic command reads the index.
+- The trust config accepts an `[observe]` section.
 
 ## [0.2.0] - 2026-12-11
 ### Fixed (Strix review of PR #29, round 1)
