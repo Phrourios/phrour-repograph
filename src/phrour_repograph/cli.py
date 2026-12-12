@@ -515,8 +515,14 @@ def _open_for_analysis(args, root: Path, name: str, trust: TrustConfig | None = 
             stacklevel=2,
         )
     if args.refresh:
-        graph = Graph(args.db)
-        index_repository(graph, root, trust=trust)
+        from .storelock import writer_lock
+
+        # The same one-writer lock as `index` and `watch`: a refresh is a write.
+        with writer_lock(args.db, on_wait=lambda: print(
+            f"phrour-repograph: waiting for another writer on {args.db}", file=sys.stderr
+        )):
+            graph = Graph(args.db)
+            index_repository(graph, root, trust=trust)
         return graph, False, False
     if not Path(args.db).exists():
         raise SystemExit(_missing_db(args.db))

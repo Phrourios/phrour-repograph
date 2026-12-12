@@ -228,3 +228,23 @@ def test_signal_exits_zero(tmp_path, repo, signame):
         if proc.poll() is None:
             proc.kill()
             proc.wait()
+
+
+def test_impact_refresh_waits_for_the_writer_lock(tmp_path: Path):
+    from phrour_repograph.cli import main as cli_main
+    from phrour_repograph.storelock import writer_lock
+
+    repo = tmp_path / "lockrepo"
+    repo.mkdir()
+    (repo / "a.py").write_text("def f():\n    return 1\n")
+    db = tmp_path / "store" / "graph.db"
+    assert cli_main(["--db", str(db), "index", str(repo), "--repo", "lockrepo"]) == 0
+    done = []
+    with writer_lock(db):
+        worker = threading.Thread(target=lambda: done.append(cli_main(
+            ["--db", str(db), "impact", str(repo), "--files", "a.py", "--refresh", "--json"])))
+        worker.start()
+        time.sleep(0.5)
+        assert worker.is_alive() and not done  # blocked behind the held lock
+    worker.join(timeout=20)
+    assert done and done[0] in (0, 1)
