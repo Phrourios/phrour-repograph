@@ -85,7 +85,8 @@ def test_foreign_schema_exits_two_with_message(tmp_path: Path, capsys) -> None:
     assert "schema version 99" in store["detail"]
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores the folder mode")
+@pytest.mark.skipif(sys.platform == "win32" or (hasattr(os, "geteuid") and os.geteuid() == 0),
+                    reason="folder modes are POSIX only, and root ignores them")
 def test_read_only_folder_with_wal_names_the_copy_remedy(tmp_path: Path, capsys) -> None:
     db = healthy_store(tmp_path)
     ro = tmp_path / "ro"
