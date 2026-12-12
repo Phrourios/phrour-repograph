@@ -83,9 +83,10 @@ writes no event.
 these imports, read-only: the host, port, service and AI service counts, the oldest and newest
 `observed_at`, and one row per host with its ports, service names and AI ports. With `--file` it
 also validates that inventory and shows the drift that the next import would record, without
-writing. It exits 2 on an unreadable file or graph. The contract with Photophore stays in
-`docs/photophore-bridge.md`, a byte copy of Photophore's file, and this section does not change
-it.
+writing. It exits 2 on an unreadable file or graph. It reads the main database file only, so a
+WAL that a crashed writer left is not applied; `doctor` reports such a sidecar. The contract with
+Photophore stays in `docs/photophore-bridge.md`, a byte copy of Photophore's file, and this
+section does not change it.
 
 ## Command palette
 
