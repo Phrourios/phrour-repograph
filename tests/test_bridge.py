@@ -440,3 +440,35 @@ def test_end_to_end_shop(tmp_path):
         assert graph.get("dependency:oss-fuzz:openssl") is not None
     finally:
         graph.close()
+
+
+def test_import_findings_refuses_a_file_over_the_size_limit(tmp_path, monkeypatch):
+    from phrour_repograph import bridge
+
+    graph = build(tmp_path, {"app.py": "import requests\n"})
+    path = tmp_path / "big.json"
+    path.write_text("{}" + " " * 100, encoding="utf-8")
+    monkeypatch.setattr(bridge, "MAX_IMPORT_BYTES", 10)
+    with pytest.raises(bridge.BridgeError):
+        import_findings(graph, path)
+
+
+def test_import_findings_waits_for_the_writer_lock(tmp_path):
+    import threading
+    import time
+
+    from phrour_repograph.storelock import writer_lock
+
+    graph = build(tmp_path, {"app.py": "import requests\n"})
+    path = tmp_path / "eg-lock.json"
+    path.write_text(json.dumps(eg_output([finding("TEST-7", "urllib3")])), encoding="utf-8")
+    done: list[int] = []
+    with writer_lock(graph.path):
+        worker = threading.Thread(
+            target=lambda: done.append(run(["--db", str(graph.path), "import-findings", str(path)])[0])
+        )
+        worker.start()
+        time.sleep(0.5)
+        assert worker.is_alive() and not done
+    worker.join(timeout=20)
+    assert done == [0]

@@ -20,6 +20,7 @@ from pathlib import Path
 
 from . import __version__, pydeps
 from .graph import Graph
+from .storelock import LockTimeout, writer_lock
 from .indexers.python_indexer import _is_test_file
 from .model import ONTOLOGY_VERSION, Edge, Node, printable
 
@@ -382,9 +383,18 @@ def _read_findings(document) -> tuple[str, list[dict], dict]:
     return "assess-json", findings, {"engine_version": None, "record_id": None}
 
 
+MAX_IMPORT_BYTES = 32 * 1024 * 1024
+
+
 def import_findings(graph: Graph, path: str | Path) -> dict:
     """Replace the previous ExploitGraph import with the findings in `path`."""
     source = Path(path)
+    try:
+        size = source.stat().st_size
+    except OSError as exc:
+        raise BridgeError(f"{source}: cannot read: {exc}") from exc
+    if size > MAX_IMPORT_BYTES:
+        raise BridgeError(f"{source}: {size} bytes, over the {MAX_IMPORT_BYTES} byte limit")
     raw = source.read_bytes()
     try:
         document = json.loads(raw.decode("utf-8"))
@@ -562,14 +572,18 @@ def _cmd_reach(args) -> int:
 def _cmd_import_findings(args) -> int:
     if not Path(args.db).exists():
         return _missing_db(args)
-    graph = Graph(args.db)
     try:
-        summary = import_findings(graph, args.file)
-    except (BridgeError, OSError) as exc:
+        # An import replaces nodes and edges: it is a writer and must queue behind `watch` and
+        # `index`, or a concurrent index can leave its `affects` edges pointing at no node.
+        with writer_lock(Path(args.db)):
+            graph = Graph(args.db)
+            try:
+                summary = import_findings(graph, args.file)
+            finally:
+                graph.close()
+    except (BridgeError, OSError, LockTimeout) as exc:
         print(f"phrour-repograph: {exc}", file=sys.stderr)
         return 2
-    finally:
-        graph.close()
     if args.json:
         print(json.dumps(summary, indent=2, sort_keys=True))
         return 0
