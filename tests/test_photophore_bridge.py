@@ -36,6 +36,20 @@ def inventory(host_list: list[dict], **overrides) -> dict:
     return document
 
 
+def one_ai_host() -> list[dict]:
+    return [
+        {
+            "address": "192.168.1.40",
+            "mac": "",
+            "vendor": "",
+            "ports": [
+                {"port": 11434, "protocol": "tcp", "service": "http", "product": "ollama",
+                 "version": "", "ai_service": True},
+            ],
+        }
+    ]
+
+
 def two_hosts() -> list[dict]:
     return [
         {
@@ -199,15 +213,148 @@ def test_reimport_adds_no_history_events(tmp_path):
     history.close()
 
 
-@pytest.mark.parametrize(
-    "overrides, needle",
-    [
-        ({"schema": "photophore.other"}, "schema is 'photophore.other'"),
-        ({"schema_version": "2.0"}, "schema_version is '2.0'"),
-        ({"schema_version": 1.0}, "schema_version is '1.0'"),
-        ({"hosts": "nope"}, "no 'hosts' list"),
-    ],
-)
+def test_changed_import_records_drift_and_history_events(tmp_path):
+    """A changed inventory yields exactly the four kinds of drift event, in rank order."""
+    from phrour_repograph.history import HistoryStore
+
+    db = tmp_path / "graph.db"
+    graph = Graph(db)
+    import_observed(graph, write(tmp_path, inventory(two_hosts()), "first.json"))
+    graph.close()
+    store = HistoryStore(tmp_path / "history.db", readonly=True)
+    before = store.latest_event_id()
+    store.close()
+
+    graph = Graph(db)
+    summary = import_observed(graph, write(tmp_path, inventory(one_ai_host()), "second.json"))
+    graph.close()
+    assert summary["drift"] == {
+        "new_hosts": ["192.168.1.40"],
+        "gone_hosts": ["192.168.1.20", "192.168.1.30"],
+        "new_services": ["192.168.1.40:11434"],
+        "gone_services": ["192.168.1.20:9090"],
+        "events": 5,
+    }
+
+    store = HistoryStore(tmp_path / "history.db", readonly=True)
+    rows = store.events(after=before, limit=100)
+    store.close()
+    got = [(row["type"], row["severity"], row["subject"], row["title"]) for row in rows]
+    assert got == [
+        ("observed.service", "medium", "192.168.1.40:11434", "AI service appeared: 192.168.1.40:11434"),
+        ("observed.host", "low", "192.168.1.20", "Host left: 192.168.1.20"),
+        ("observed.host", "low", "192.168.1.30", "Host left: 192.168.1.30"),
+        ("observed.service", "low", "192.168.1.20:9090", "AI service gone: 192.168.1.20:9090"),
+        ("observed.host", "info", "192.168.1.40", "Host appeared: 192.168.1.40"),
+    ]
+    for _type, _severity, subject, title in got:
+        assert "\n" not in title and "\x1b" not in title
+        assert "<" not in title and "\n" not in subject
+    assert rows[0]["detail"] == {"address": "192.168.1.40", "port": 11434, "product": "ollama"}
+
+
+def test_identical_import_writes_no_drift_and_no_events(tmp_path):
+    from phrour_repograph.history import HistoryStore
+
+    db = tmp_path / "graph.db"
+    source = write(tmp_path, inventory(two_hosts()))
+    graph = Graph(db)
+    import_observed(graph, source)
+    graph.close()
+    store = HistoryStore(tmp_path / "history.db", readonly=True)
+    before = store.latest_event_id()
+    store.close()
+
+    graph = Graph(db)
+    summary = import_observed(graph, source)
+    graph.close()
+    assert summary["drift"] == {
+        "new_hosts": [], "gone_hosts": [], "new_services": [], "gone_services": [], "events": 0,
+    }
+    store = HistoryStore(tmp_path / "history.db", readonly=True)
+    assert store.latest_event_id() == before
+    store.close()
+
+
+def test_observed_json_shape(tmp_path):
+    db = tmp_path / "graph.db"
+    graph = Graph(db)
+    import_observed(graph, write(tmp_path, inventory(two_hosts())))
+    graph.close()
+
+    code, out, err = run(["--db", str(db), "observed", "--json"])
+    assert code == 0, err
+    data = json.loads(out)
+    assert (data["hosts"], data["ports"], data["services"], data["ai_services"]) == (2, 3, 2, 1)
+    assert data["observed_at"] == {
+        "oldest": "2026-12-12T16:32:59Z", "newest": "2026-12-12T16:32:59Z",
+    }
+    rows = {row["address"]: row for row in data["rows"]}
+    assert rows["192.168.1.20"]["ports"] == [22, 8080, 9090]
+    assert rows["192.168.1.20"]["services"] == ["OpenSSH", "llama-swap"]
+    assert rows["192.168.1.20"]["ai_services"] == [9090]
+    assert rows["192.168.1.30"]["ports"] == []
+    assert rows["192.168.1.30"]["services"] == []
+
+    code, out, err = run(["--db", str(db), "observed"])
+    assert code == 0, err
+    assert "2 host(s), 3 port(s), 2 service(s), 1 AI service(s)" in out
+    assert "observed_at 2026-12-12T16:32:59Z to 2026-12-12T16:32:59Z" in out
+
+
+def test_observed_file_reports_drift_without_writing(tmp_path):
+    from phrour_repograph.history import HistoryStore
+
+    db = tmp_path / "graph.db"
+    graph = Graph(db)
+    import_observed(graph, write(tmp_path, inventory(two_hosts()), "first.json"))
+    graph.close()
+    next_path = write(tmp_path, inventory(one_ai_host()), "next.json")
+
+    store = HistoryStore(tmp_path / "history.db", readonly=True)
+    before_id = store.latest_event_id()
+    store.close()
+    before_files = {p.name: p.stat().st_mtime_ns for p in tmp_path.iterdir()}
+
+    code, out, err = run(["--db", str(db), "observed", "--file", str(next_path), "--json"])
+    assert code == 0, err
+    data = json.loads(out)
+    assert data["drift"] == {
+        "new_hosts": ["192.168.1.40"],
+        "gone_hosts": ["192.168.1.20", "192.168.1.30"],
+        "new_services": ["192.168.1.40:11434"],
+        "gone_services": ["192.168.1.20:9090"],
+        "events": 5,
+    }
+    assert {p.name: p.stat().st_mtime_ns for p in tmp_path.iterdir()} == before_files
+    store = HistoryStore(tmp_path / "history.db", readonly=True)
+    assert store.latest_event_id() == before_id
+    store.close()
+
+
+def test_observed_exits_2_on_a_bad_file_or_graph(tmp_path):
+    db = tmp_path / "graph.db"
+    Graph(db).close()
+    bad = tmp_path / "bad.json"
+    bad.write_text("{not json", encoding="utf-8")
+    code, _, err = run(["--db", str(db), "observed", "--file", str(bad)])
+    assert code == 2 and "not JSON" in err
+
+    code, _, err = run(["--db", str(tmp_path / "missing.db"), "observed"])
+    assert code == 2 and "no database" in err
+
+    broken = tmp_path / "broken.db"
+    broken.write_text("not a database", encoding="utf-8")
+    code, _, err = run(["--db", str(broken), "observed"])
+    assert code == 2 and "cannot read" in err
+
+
+@pytest.mark.parametrize("overrides, needle", [
+    ({"schema": "photophore.other"}, "schema is 'photophore.other'"),
+    ({"schema_version": "2.0"}, "schema_version is '2.0'"),
+    ({"schema_version": 1.0}, "schema_version is '1.0'"),
+    ({"hosts": "nope"}, "no 'hosts' list"),
+])
 def test_wrong_schema_is_refused(tmp_path, overrides, needle):
     db = tmp_path / "graph.db"
     graph = Graph(db)
@@ -281,9 +428,10 @@ def test_hostile_and_oversized_strings_are_capped(tmp_path):
     assert attrs["product"].startswith("../../etc/passwd'; DROP TABLE nodes")
     assert graph.conn.execute("SELECT count(*) FROM nodes").fetchone()[0] == 3
     # No path was built from the text.
-    assert sorted(p.name for p in tmp_path.iterdir() if p.is_file() and not p.name.startswith("graph.db")) == [
-        "observed-inventory.json"
-    ]
+    assert sorted(
+        p.name for p in tmp_path.iterdir()
+        if p.is_file() and not p.name.startswith(("graph.db", "history.db"))
+    ) == ["observed-inventory.json"]
     graph.close()
 
     # The CLI never prints the raw escape byte.

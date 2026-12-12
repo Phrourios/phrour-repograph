@@ -61,6 +61,33 @@ reach, changed files and tests. It also has two copy buttons: the PR comment (Ma
 Limits: one review indexes at a time (others wait), the server keeps the last 12 jobs, and a ref
 must be a plain branch, tag or commit name (no leading `-`, no `..`).
 
+### Network: observed imports, drift and history
+
+`import-observed` replaces every `*:observed:*` node with Photophore's inventory. Before it
+writes, it compares the incoming inventory with the nodes it will replace, and it records the
+real changes in `history.db`. These are the same `events` rows that `record` fills, so the
+Changes view shows them:
+
+| Change | Type | Severity |
+|---|---|---|
+| A host appeared | `observed.host` | info |
+| A host left | `observed.host` | low |
+| An AI service appeared | `observed.service` | medium |
+| An AI service went away | `observed.service` | low |
+
+The title and the subject are one line each. An address or a port is data in the event detail,
+never markup. A title carries only the address or the `address:port` label. An identical import
+writes no event.
+
+`phrour-repograph --db DB observed [--file INVENTORY] [--json]` prints what the store knows from
+these imports, read-only: the host, port, service and AI service counts, the oldest and newest
+`observed_at`, and one row per host with its ports, service names and AI ports. With `--file` it
+also validates that inventory and shows the drift that the next import would record, without
+writing. It exits 2 on an unreadable file or graph. It reads the main database file only, so a
+WAL that a crashed writer left is not applied; `doctor` reports such a sidecar. The contract with
+Photophore stays in `docs/photophore-bridge.md`, a byte copy of Photophore's file, and this
+section does not change it.
+
 ## Command palette
 
 `Ctrl+K` (or the lines button at the top) lists every view, the common actions (review, copy the
