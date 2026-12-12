@@ -29,7 +29,7 @@ classifiers = [
 dependencies = []
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0"]
+dev = ["pytest>=8.0", "jsonschema>=4.20"]
 # Optional model backend for the semantic side index. The core stays dependency-free.
 vectors = ["fastembed>=0.9"]
 
