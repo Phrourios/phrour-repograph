@@ -4,7 +4,7 @@
 // Review jobs and git refs are never cached.
 "use strict";
 
-const VERSION = "rg-v5";
+const VERSION = "rg-v6";
 const SHELL = ["/", "/app.js", "/graph.js", "/hub.js", "/app.css", "/icon.svg", "/icon-192.png", "/manifest.webmanifest"];
 const CACHED_API = new Set(["stats", "atlas", "changes", "posture", "map", "lens", "repos", "recent", "advisories", "reach"]);
 
