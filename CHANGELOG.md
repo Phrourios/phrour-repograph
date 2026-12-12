@@ -5,6 +5,23 @@ All notable changes to this project are documented here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Added (0.3.0 M1b, the visual graph)
+- `serve-ui` redesign. A canvas graph engine (`ui/graph.js`, Barnes-Hut layout, pan, zoom,
+  pinch, drag to pin, focus, flowing highlight, spawn and fade on live change) draws five views:
+  Atlas, Overview, Attack paths, Impact and Network. Desktop gets a side rail and an inspector
+  panel; a phone gets a bottom bar and a bottom sheet.
+- `/api/atlas`: the whole store folded to repositories, modules and security kinds, one
+  weighted edge per kind; cached by the store's stat token. 12,926 nodes fold to 568 in 0.08 s
+  on the omarchy test store.
+- `/api/pulse`: stat-only change tokens for `graph.db` and `vectors.db`, and the last observe
+  run. The page polls it every 5 s and redraws only what changed.
+- `/api/reach`: the bridge reach document for one repository, drawn as endpoint-to-package
+  chains in the Attack paths view, with imported advisories marked on their package.
+- `/api/map` returns per-port latency history (`history`, default 24 runs, 0 to 200).
+
+### Fixed
+- `/api/map` checked `history` only when `observations.db` existed.
+
 ### Added (0.3.0 M1-M3, the live layers)
 - `serve-ui`: a standard-library web view over one store. Binds loopback only and refuses any
   other address, checks the Host header (`--allow-host` for the `tailscale serve` name), answers

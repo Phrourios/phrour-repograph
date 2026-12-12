@@ -9,8 +9,9 @@ Standard library only. The server:
   it serves can change the store;
 - sends a strict Content-Security-Policy and no CORS headers.
 
-Every JSON answer is sorted and carries no wall clock, except `/api/map`, which reports the
-observation time recorded by the last `observe` run.
+Every JSON answer is sorted and carries no wall clock, except `/api/map` and `/api/pulse`, which
+report the observation time recorded by the last `observe` run. `/api/pulse` answers opaque
+tokens built from file stat data, so the page can poll it every few seconds for the live view.
 """
 
 from __future__ import annotations
@@ -36,6 +37,8 @@ CSP = (
 )
 STATIC = {"/": ("index.html", "text/html; charset=utf-8"),
           "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+          "/graph.js": ("graph.js", "text/javascript; charset=utf-8"),
+          "/icon.svg": ("icon.svg", "image/svg+xml"),
           "/app.css": ("app.css", "text/css; charset=utf-8")}
 
 
@@ -93,9 +96,71 @@ class App:
         base = self.db.parent
         self.observations = Path(observations) if observations else base / "observations.db"
         self.vectors = Path(vectors) if vectors else base / "vectors.db"
+        self._atlas_cache: dict[tuple, dict] = {}
 
     def _graph(self) -> Graph:
         return Graph.open_readonly(self.db)
+
+    def _fingerprint(self, path: Path) -> str | None:
+        """An opaque token that changes when the file (or its WAL) changes. Stat only, no read."""
+        parts = []
+        for item in (path, path.with_name(path.name + "-wal")):
+            try:
+                st = item.stat()
+            except OSError:
+                continue
+            parts.append(f"{item.name}:{st.st_mtime_ns}:{st.st_size}")
+        if not parts:
+            return None
+        return hashlib.sha256("|".join(parts).encode()).hexdigest()[:16]
+
+    def api_pulse(self, params: dict) -> dict:
+        """Cheap change detection for the live view: tokens, not content."""
+        run = None
+        if self.observations.exists():
+            from phrour_repograph.observe import ObservationStore
+
+            store = ObservationStore(self.observations, readonly=True)
+            try:
+                row = store.conn.execute(
+                    "SELECT id, finished FROM runs WHERE finished IS NOT NULL ORDER BY id DESC LIMIT 1"
+                ).fetchone()
+            finally:
+                store.close()
+            run = {"id": row[0], "finished": row[1]} if row else None
+        return {"graph": self._fingerprint(self.db), "vectors": self._fingerprint(self.vectors), "run": run}
+
+    def api_atlas(self, params: dict) -> dict:
+        """The whole store folded to modules and security kinds (see `ui/atlas.py`)."""
+        from phrour_repograph.ui.atlas import build_atlas
+
+        repo = _str(params, "repo")
+        cache_key = (self._fingerprint(self.db), repo)
+        cached = self._atlas_cache.get(cache_key)
+        if cached is not None:
+            return cached
+        graph = self._graph()
+        try:
+            data = build_atlas(graph.conn, repo)
+        finally:
+            graph.close()
+        self._atlas_cache = {cache_key: data}
+        return data
+
+    def api_reach(self, params: dict) -> dict:
+        """The bridge reach document for one repository: endpoint-to-dependency chains."""
+        from phrour_repograph.bridge import BridgeError, build_reach
+
+        repo = _str(params, "repo", required=True)
+        depth = _int(params, "depth", 8, 1, 12)
+        graph = self._graph()
+        try:
+            try:
+                return build_reach(graph, repo, max_depth=depth)
+            except BridgeError as exc:
+                raise UsageError(str(exc)) from exc
+        finally:
+            graph.close()
 
     def handle(self, route: str, params: dict) -> dict | list:
         handler = getattr(self, "api_" + route.replace("-", "_"), None)
@@ -277,6 +342,7 @@ class App:
         """Graph hosts and services, joined with the newest `observe` run."""
         from phrour_repograph.observe import ObservationStore, host_status
 
+        samples = _int(params, "history", 24, 0, 200)
         graph = self._graph()
         try:
             assets = []
@@ -295,9 +361,18 @@ class App:
             store = ObservationStore(self.observations, readonly=True)
             try:
                 latest = store.latest()
+                hosts = host_status(latest["observations"])
+                for host in hosts:
+                    for port in host.get("ports", []):
+                        rows = store.history(host["target"], port["port"], samples) if samples else []
+                        # Oldest first; [state, latency_ms] pairs keep the answer small.
+                        port["history"] = [[r["state"], r["latency_ms"]] for r in reversed(rows)]
+                runs = store.conn.execute(
+                    "SELECT COUNT(*) FROM runs WHERE finished IS NOT NULL"
+                ).fetchone()[0]
             finally:
                 store.close()
-            live = {"run": latest["run"], "hosts": host_status(latest["observations"])}
+            live = {"run": latest["run"], "hosts": hosts, "runs": runs}
         return {"assets": sorted(assets, key=lambda a: a["key"]), "live": live}
 
     def api_repos(self, params: dict) -> dict:
