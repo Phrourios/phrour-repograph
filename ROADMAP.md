@@ -113,15 +113,91 @@ Order of work: M1 and M4 in parallel, then M2, M3, M5, M6.
   reusing SHA-256 skipping. Ship only inside the `VISION` cost budget.
   *Check:* a sustained watch benchmark stays inside the `VISION` RSS and latency budget over
   1,000 files.
-- **M6. Graph snapshots and `compare`.** Unchanged from the earlier plan: immutable snapshot
-  metadata per index run and a `compare` command for added, removed and changed nodes and edges.
-  *Check:* `phrour-repograph compare snap_a.db snap_b.db --json` outputs byte-identical diffs
-  across repeated runs.
+- **M6. Graph snapshots and `compare`.** (2026-12-12: replaced by the 0.4.0 history layer below.
+  `history diff FROM TO` gives the net node, edge and reach change between two recorded
+  snapshots, from a change log instead of whole database copies.)
+  *Check:* `history diff` returns no change for a node added and removed inside the range, and
+  byte-identical JSON on repeated runs.
 - **Later: more languages.** One language chosen by real repository need, behind an optional
   `[treesitter]` extra, with the same indexer test bar.
 
 Deployment target for testing: omarchy, `serve-ui` as a user service on loopback, published with
 `tailscale serve` (operator decision, 2026-12-11).
+
+## Road to 1.0: a graph people come back to
+
+Set by the operator on 2026-12-12: "The problem with repographs is people end up using them 1
+time and never coming back. Ours needs to have a reason to keep using it." A code graph that
+only answers "what is" is a poster: one look, then it goes stale in a tab. 1.0 is the release
+where the graph answers "what moved, does it matter to me, and what do I do", every day, for
+the three users in VISION: the SOC analyst, the maintainer and the security reviewer.
+
+Each release below adds one loop that brings a person back. A loop has a trigger (something
+changes), a place to look (a view or a message), and an action (a path, a test list, a ticket).
+
+### 0.4.0: Changes (the daily loop)
+
+- **History layer.** `record` diffs the store against the last recorded state after every index
+  and writes a change log to `history.db` (a sibling file; the deterministic commands never read
+  it). The first run is a baseline. 13,144 nodes, 27,175 edges and 59 reach verdicts record in
+  0.7 s on the omarchy store.
+- **Ranked events.** Raw changes become events with a severity: a new endpoint (high), a package
+  that moved closer to an endpoint (`imported` to `endpoint-call`, high), a new advisory on a
+  reachable package (critical), a host that stopped answering (high), a port that opened (high),
+  and one info summary per repository. Observe runs feed the same timeline.
+- **Changes view.** The landing page when something is new: "N new since your last visit",
+  severity tiles, a 7-day timeline, a watchlist (star any node, package, host or repository),
+  per-snapshot details, and a Markdown digest for a hand-off or a stand-up. The atlas rings what
+  changed in the last 24 hours.
+- **Push.** `changes --unseen NAME --mark` gives each reader (a phone, a chat bot, a ticket
+  hook) only what it has not seen. The omarchy deployment sends high and critical events to the
+  operator's phone.
+- *Check:* tests prove the baseline is quiet, a repeat record writes nothing, an added and
+  removed node nets to no change, observe transitions become `host.down` and `host.up`, cursors
+  give each reader only new events, and no UI endpoint changes `history.db`.
+
+### 0.5.0: Review desk and one-command start (the maintainer loop)
+
+- **`review`.** For a branch against its base: changed files, blast radius, new or removed
+  endpoints, reach changes, security nodes touched, and the tests to run, as Markdown for a pull
+  request comment and as JSON. A Forgejo and GitHub Actions step posts it on every pull request,
+  so the graph comes to the reviewer instead of the reviewer coming to the graph.
+- **Watch mode (M5).** File saves update the graph within seconds; the Changes view and atlas
+  follow live.
+- **`up`.** One command that indexes, records, observes on a schedule and serves the UI, with no
+  systemd or cron knowledge needed. Most people try a tool once because the second run takes
+  setup; `up` removes that step.
+- *Check:* `review` on a fixture branch lists the new endpoint and the exact test set that
+  `select-tests` gives; `up` from an empty folder reaches a served UI with a baseline in under
+  60 s for 1,000 files.
+
+### 0.6.0: Fresh advisories (the SOC loop)
+
+- ExploitGraph runs on a schedule against OSV; `import-findings` and `record` turn a new
+  advisory on a package an endpoint reaches into a critical event with its call path.
+- The host view joins code to the network: open port to service to image to repository to
+  endpoint, so "port 8080 opened on ct105" links to the code that listens there.
+- *Check:* a fixture advisory published after the baseline produces exactly one critical event
+  that names the endpoint chain.
+
+### 0.7.0: Cases (the investigation loop)
+
+- A case pins nodes, hosts and events with notes, keeps them across sessions and exports a
+  report (Markdown and JSON with store and history hashes). Cases live in their own file.
+- *Check:* an exported case re-opens to the same nodes and states on another machine with the
+  same store.
+
+### 1.0.0: Stable
+
+- Frozen ontology, store, history and observations schemas, with tested migrations: no silent
+  loss of history on upgrade.
+- Documented HTTP API (the UI uses nothing undocumented); MCP tools for `changes` and `review`.
+- Install: `pipx install phrour-repograph` then `phrour-repograph up`; Linux, macOS, Windows.
+- UI: Chromium, Firefox and Safari checked; keyboard and screen-reader pass; 100,000-node store
+  inside the VISION budget.
+- Security review of `serve-ui` and `observe` by someone who did not write them.
+- *Check:* a clean machine follows the README from install to a first Changes event with no
+  other help.
 
 ## Open decisions
 

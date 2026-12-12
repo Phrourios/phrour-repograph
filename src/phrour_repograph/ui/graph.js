@@ -47,6 +47,14 @@
     for (const c of q.c) if (c) repel(c, n, k, theta2);
   }
 
+  const CHANGE_COLOR = { "+": "#5fd38d", "~": "#f7b83d", "-": "#ff6b6b" };
+  function star(ctx, x, y, r) {
+    for (let i = 0; i < 10; i++) {
+      const rr = i % 2 ? r * 0.45 : r, a = -Math.PI / 2 + i * Math.PI / 5;
+      if (i) ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); else ctx.moveTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+    }
+    ctx.closePath();
+  }
   const SHAPES = {
     circle(ctx, x, y, r) { ctx.arc(x, y, r, 0, TAU); },
     diamond(ctx, x, y, r) { r *= 1.25; ctx.moveTo(x, y - r); ctx.lineTo(x + r, y); ctx.lineTo(x, y + r); ctx.lineTo(x - r, y); ctx.closePath(); },
@@ -411,6 +419,19 @@
         if (n.d.hollow) { ctx.fillStyle = "#0b1012"; ctx.fill(); ctx.lineWidth = Math.max(1.5, r * 0.28); ctx.strokeStyle = color; ctx.stroke(); }
         else { ctx.fillStyle = color; ctx.fill(); }
         if (n.d.security && !n.d.hollow) { ctx.lineWidth = 1.5; ctx.strokeStyle = "#e6ecec"; ctx.globalAlpha = a * 0.8; ctx.beginPath(); shape(ctx, x, y, r + 2.5); ctx.stroke(); }
+        if (n.d.change && a > 0.2) {
+          // Changed recently: a slow marching ring, green added, amber changed, red removed nearby.
+          const c = CHANGE_COLOR[n.d.change] || CHANGE_COLOR["~"];
+          ctx.globalAlpha = a * 0.95; ctx.strokeStyle = c; ctx.lineWidth = 2;
+          ctx.setLineDash([3, 4]); ctx.lineDashOffset = -t / 70;
+          ctx.beginPath(); ctx.arc(x, y, r + 6.5, 0, TAU); ctx.stroke();
+          ctx.setLineDash([]); ctx.lineDashOffset = 0;
+          this._hasAlarm = true;
+        }
+        if (n.d.watched && a > 0.2) {
+          ctx.globalAlpha = a; ctx.fillStyle = "#f7d24a"; ctx.beginPath();
+          star(ctx, x - r * 0.75 - 2, y - r * 0.75 - 2, 4.2); ctx.fill();
+        }
         if (n.key === this.selected) { ctx.globalAlpha = 1; ctx.lineWidth = 2; ctx.strokeStyle = "#ffffff"; ctx.beginPath(); shape(ctx, x, y, r + 4); ctx.stroke(); }
         if (n.fx != null) { ctx.globalAlpha = a; ctx.fillStyle = "#e6ecec"; ctx.beginPath(); ctx.arc(x + r * 0.7, y - r * 0.7, 2, 0, TAU); ctx.fill(); }
         const important = n.key === this.selected || n.key === this.hover || this.o.alwaysLabel(n.d) || (f && f.nodes.has(n.key) && f.nodes.size < 60);

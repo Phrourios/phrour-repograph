@@ -113,8 +113,13 @@ def _hop(src: str, dst: str, kind: str, row: dict, attrs: dict, provenance=None,
     }
 
 
-def build_reach(graph: Graph, repo: str | None = None, max_depth: int = MAX_DEPTH) -> dict:
-    """The reach document for one repository of the store (contract 1.0)."""
+def build_reach(
+    graph: Graph, repo: str | None = None, max_depth: int = MAX_DEPTH, *, store_sha256: str | None = None
+) -> dict:
+    """The reach document for one repository of the store (contract 1.0).
+
+    `store_sha256` lets a caller that builds many documents from one unchanged store hash it once.
+    """
     if max_depth < 1:
         raise BridgeError("max depth must be 1 or more")
     repo = _pick_repo(graph, repo)
@@ -317,7 +322,7 @@ def build_reach(graph: Graph, repo: str | None = None, max_depth: int = MAX_DEPT
         "generator": {"name": "phrour-repograph", "version": __version__, "ontology": ONTOLOGY_VERSION},
         "repo": repo,
         "store": {
-            "content_sha256": store_content_sha256(graph),
+            "content_sha256": store_sha256 or store_content_sha256(graph),
             "method": "sha256 over Graph.export() as JSON, sort_keys, separators (',', ':')",
         },
         "files": {
