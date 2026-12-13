@@ -25,7 +25,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .graph import Graph
-from .index import SKIP_DIRS, _secret_like, canonical_path, index_repository, repo_name
+from .index import SKIP_DIRS, _secret_like, skip_dir, canonical_path, index_repository, repo_name
 from .storelock import LockTimeout, writer_lock
 from .trust import TrustConfig
 
@@ -83,7 +83,7 @@ def scan_tree(root: Path, ignore=None, cache: dict | None = None) -> dict[str, t
             out[relative] = (path, (info.st_mtime_ns, info.st_ctime_ns, info.st_size, info.st_ino))
         kept: list[tuple[str, str]] = []
         for entry in dirs:
-            if entry.name in SKIP_DIRS or entry.is_symlink():
+            if skip_dir(entry.path) or entry.is_symlink():
                 continue
             if os.path.exists(os.path.join(entry.path, ".git")):
                 continue

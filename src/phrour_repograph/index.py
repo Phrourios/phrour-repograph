@@ -99,6 +99,14 @@ def _printable(text: str) -> str:
     return printable(text)
 
 
+def skip_dir(path) -> bool:
+    """True for a directory the walk never enters: a fixed build or VCS name, or a Python
+    virtual environment under any name (it holds `pyvenv.cfg`, as `.venv-docs` does).
+    Installed site-packages are third-party code, not the repository's own."""
+    name = os.path.basename(os.fspath(path))
+    return name in SKIP_DIRS or os.path.isfile(os.path.join(os.fspath(path), "pyvenv.cfg"))
+
+
 def _secret_like(path: Path) -> bool:
     return path.name in SECRET_NAMES or path.suffix.lower() in SECRET_SUFFIXES
 
@@ -127,7 +135,7 @@ def iter_files(root: Path, ignore=None, on_ignore=None, on_ignore_dir=None):
         kept = []
         for name in sorted(dirs):
             child = current_path / name
-            if name in SKIP_DIRS or child.is_symlink():
+            if skip_dir(child) or child.is_symlink():
                 continue
             if (child / ".git").exists():
                 continue
