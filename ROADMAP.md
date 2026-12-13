@@ -248,6 +248,15 @@ a change touch?
   (`photophore`, `observe`, `none`) and the Network header names it. `tests/test_live.py` gives an
   `up` with `[observe]` targets an imported inventory, swaps `socket.socket` for a class that
   raises, and runs the planning and the map call with no socket opened.
+- Declared inventory export, so Photophore stops reading `graph.db` directly: `declared --json`
+  writes `phrour-repograph.declared-inventory` 1.0 with services, ports, images and Compose host
+  bindings, each with file, line, provenance and confidence, plus the store counts the hub shows and
+  a coverage block naming the IaC formats read and not read. *Check:* deterministic bytes on an infra
+  fixture, and every port names a file and a line.
+  *Done 2026-12-13:* `declared.py` and the `declared` command, contract section in
+  `docs/photophore-bridge.md`, seven cases in `tests/test_declared.py`. Ansible and Proxmox are
+  named in `coverage.iac_not_read`: no indexer reads them, so no address from those files can appear.
+  The same section must land in Photophore's copy of the bridge doc, which is a byte pair.
 - Drop scheduled OSV from 0.6.0 (done above). *Check:* this edit.
 - Licence for bundling: PhrourRepograph is proprietary while Photophore and ExploitGraph are
   Apache-2.0. Decided 2026-12-12 (operator): PhrourRepograph stays proprietary, and a written

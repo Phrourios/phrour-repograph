@@ -57,7 +57,10 @@ Photophore's observed inventory side by side, and names which of the two answers
 
 - **Photophore.** `import-observed` reads its inventory. A host or AI service that appears or
   leaves becomes an event in Changes. While its inventory is in the store, `up` keeps `observe` off:
-  the hub owns the network answer, and the Network view says which source answers.
+  the hub owns the network answer, and the Network view says which source answers. Going the other
+  way, `declared --json` writes what the infrastructure files declare (services, ports, images, host
+  bindings, each with file and line), so the hub can compare declared with observed without opening
+  the store.
   [`docs/photophore-bridge.md`](docs/photophore-bridge.md)
 - **ExploitGraph.** `reach --json` hands it the chains to third-party code; `import-findings`
   reads its findings back. [`docs/exploitgraph-bridge.md`](docs/exploitgraph-bridge.md)

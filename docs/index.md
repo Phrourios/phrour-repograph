@@ -8,7 +8,7 @@ Project documents. The README is the entry point; these files carry the detail.
 | `trust-model.md` | What the tool trusts: ignore rules, the origin allowlist, provenance. |
 | `ontology.md` | The node and edge types in the graph. |
 | `exploitgraph-bridge.md` | The reach document and `import-findings`: the contract with ExploitGraph. |
-| `photophore-bridge.md` | `import-observed` and the read-only store access: the contract with Photophore. |
+| `photophore-bridge.md` | `import-observed`, the `declared` inventory and the read-only store access: the contract with Photophore. |
 | `review.md` | `review`: what a pull request does to the graph, and the CI setup. |
 | `doctor.md` | `doctor`: eight checks for a store or UI that does not work, and the one loopback bind. |
 | `BENCH.md` | The 1,001-file indexing benchmark and its wall-time and memory gate. |

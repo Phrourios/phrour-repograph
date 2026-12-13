@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- `declared`: writes `phrour-repograph.declared-inventory` 1.0, the file Photophore reads instead of
+  opening `graph.db`. Per repository it lists the services, ports, images and Compose host bindings
+  the infrastructure files declare, each with the file, line, provenance and confidence the graph
+  holds, and it carries the store fingerprint, the store-wide counts the hub shows, a coverage block
+  naming which IaC formats were read and which were not, and the limits a consumer must respect.
+  `--json` prints it, `--out FILE` writes it, and the bytes are deterministic. Seven cases in
+  `tests/test_declared.py`. A Compose mapping now also keeps the host address and host port it
+  publishes on (`127.0.0.1:8080:8080`), which the indexers dropped before.
+
 ### Changed
 - The network answer now has one owner. While the store holds hosts that `import-observed` wrote,
   `up` does not schedule `observe` and prints `observe off: Photophore inventory present`, because
