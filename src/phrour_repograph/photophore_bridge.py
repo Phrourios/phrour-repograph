@@ -36,6 +36,10 @@ MAX_BYTES = 32 * 1024 * 1024
 CONFIDENCE_HOST_PORT = 1.0
 CONFIDENCE_SERVICE = 0.8  # banners can lie
 SOURCE = "photophore"
+# The contract is 1.x: the same major version may add fields, and this reader ignores what it does
+# not know. A different major is a different contract, so it is refused instead of half-read.
+MAJOR = "1"
+EXPOSURES = ("internet", "internal", "unknown")
 # Key prefixes this import owns. A re-import deletes every node under them and its edges.
 OWNED = (("host", "host:observed:"), ("port", "port:observed:"), ("service", "service:observed:"))
 
@@ -57,6 +61,27 @@ def _port_number(value) -> int | None:
     return value if 1 <= value <= 65535 else None
 
 
+def _exposure(value) -> str | None:
+    """Which network an address belongs to: `internet`, `internal` or `unknown`.
+
+    Photophore knows whether it found a host on the WAN side or inside the site, and that changes
+    what an open port means. A value outside the three words is dropped rather than stored, so a
+    consumer never reads a word it does not know.
+    """
+    if isinstance(value, str):
+        text = value.strip().lower()
+        if text in EXPOSURES:
+            return text
+    return None
+
+
+def _major(version) -> str:
+    """The major part of a `schema_version`, as text. `1.1` and `1` both give `1`."""
+    if isinstance(version, bool) or not isinstance(version, (str, int, float)):
+        return ""
+    return str(version).strip().split(".", 1)[0]
+
+
 def _read(source: Path) -> tuple[dict, str]:
     size = source.stat().st_size
     if size > MAX_BYTES:
@@ -74,10 +99,10 @@ def _read(source: Path) -> tuple[dict, str]:
             f"{source}: schema is {printable(str(schema)[:80])!r}, expected {SCHEMA!r}; refused"
         )
     version = document.get("schema_version")
-    if version != SCHEMA_VERSION:
+    if not isinstance(version, str) or _major(version) != MAJOR:
         raise ObservedError(
             f"{source}: schema_version is {printable(str(version)[:80])!r}, "
-            f"this tool reads {SCHEMA_VERSION!r} only; refused"
+            f"this tool reads {SCHEMA} text major {MAJOR}, such as \"1.0\" or \"1.1\"; refused"
         )
     if not isinstance(document.get("hosts"), list):
         raise ObservedError(f"{source}: no 'hosts' list")
@@ -111,18 +136,17 @@ def build_observed(document: dict) -> tuple[list[Node], list[Edge], list[dict]]:
         if host_key in nodes:
             skipped.append({"entry": f"hosts[{index}]", "reason": f"duplicate host {address}"})
             continue
-        nodes[host_key] = Node(
-            kind="host",
-            key=host_key,
-            name=address,
-            attrs=dict(
-                base,
-                address=address,
-                mac=cap(host.get("mac"), 64),
-                vendor=cap(host.get("vendor")),
-                observed_at=observed_at,
-            ),
+        attrs = dict(
+            base,
+            address=address,
+            mac=cap(host.get("mac"), 64),
+            vendor=cap(host.get("vendor")),
+            observed_at=observed_at,
         )
+        exposure = _exposure(host.get("exposure"))
+        if exposure:
+            attrs["exposure"] = exposure
+        nodes[host_key] = Node(kind="host", key=host_key, name=address, attrs=attrs)
         ports = host.get("ports")
         if ports is None:
             ports = []
@@ -150,11 +174,12 @@ def build_observed(document: dict) -> tuple[list[Node], list[Edge], list[dict]]:
             product = cap(port.get("product"))
             version = cap(port.get("version"))
             ai_service = port.get("ai_service") is True
+            port_attrs = dict(base, address=address, port=number, protocol="tcp", service=service_name)
+            port_exposure = _exposure(port.get("exposure")) or exposure
+            if port_exposure:
+                port_attrs["exposure"] = port_exposure
             nodes[port_key] = Node(
-                kind="port",
-                key=port_key,
-                name=f"{number}/tcp",
-                attrs=dict(base, address=address, port=number, protocol="tcp", service=service_name),
+                kind="port", key=port_key, name=f"{number}/tcp", attrs=port_attrs
             )
             edges[(host_key, port_key, "exposes")] = Edge(
                 src=host_key,
@@ -337,11 +362,41 @@ def _owned_clause() -> tuple[str, list]:
     return " OR ".join(parts), params
 
 
-def import_observed(graph: Graph, path: str | Path) -> dict:
-    """Replace the previous observed inventory in the store with the one in `path`."""
+def stored_observed_site(conn) -> str | None:
+    """The site the observed nodes in the store came from, or None when none are here.
+
+    One inventory means one site. A second file from another site would mix two networks under the
+    same keys, and the host nodes carry no site to tell them apart (item 8 adds that). So the import
+    checks the site before it writes anything.
+    """
+    prefix = OWNED[0][1]
+    row = conn.execute(
+        "SELECT attrs FROM nodes WHERE substr(key, 1, ?) = ? ORDER BY key LIMIT 1",
+        (len(prefix), prefix),
+    ).fetchone()
+    if row is None:
+        return None
+    site = _json_attrs(row["attrs"]).get("site")
+    return site if isinstance(site, str) and site else None
+
+
+def import_observed(graph: Graph, path: str | Path, *, replace_site: bool = False) -> dict:
+    """Replace the previous observed inventory in the store with the one in `path`.
+
+    `replace_site` allows an inventory from a different site than the stored one. Without it the
+    import refuses, because the stored nodes would be deleted and replaced by another site's hosts.
+    """
     source = Path(path)
     document, digest = _read(source)
     nodes, edges, skipped = build_observed(document)
+    incoming_site = cap(document.get("site"))
+    stored_site = stored_observed_site(graph.conn)
+    if stored_site and incoming_site and stored_site != incoming_site and not replace_site:
+        raise ObservedError(
+            f"{source}: site is {incoming_site!r}, the store holds observed nodes from {stored_site!r}; "
+            "the import would delete those hosts and their drift history. Pass --replace-site to "
+            "accept the change, or import the right site"
+        )
     clause, params = _owned_clause()
     # History lives beside the store, like `record` writes it. Open it before any graph
     # write so a bad history file aborts the import instead of leaving half a change.
@@ -394,6 +449,11 @@ def add_commands(sub) -> None:
         "import-observed", help="read a Photophore observed inventory into host, port and service nodes"
     )
     p_obs.add_argument("file", help="observed-inventory.json written by Photophore")
+    p_obs.add_argument(
+        "--replace-site",
+        action="store_true",
+        help="accept an inventory from another site than the stored observed hosts",
+    )
     p_obs.add_argument("--json", action="store_true")
     p_seen = sub.add_parser(
         "observed", help="show what the graph knows from Photophore imports (read-only)"
@@ -417,7 +477,7 @@ def _cmd_import_observed(args) -> int:
     with writer_lock(args.db, on_wait=waiting):
         graph = Graph(args.db)
         try:
-            summary = import_observed(graph, args.file)
+            summary = import_observed(graph, args.file, replace_site=args.replace_site)
         except (ObservedError, HistoryError, OSError) as exc:
             print(f"phrour-repograph: {printable(str(exc))}", file=sys.stderr)
             return 2

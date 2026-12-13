@@ -75,6 +75,23 @@ Field rules:
 - `ai_service` is true when a Photophore AI check identified the service; then
   `product` is the check name (`llama-swap`, `ollama`, `open-webui`, `vllm`,
   `lm-studio`, `llama.cpp-server`, `comfyui`, `openai-compatible`).
+- `exposure` (added 2026-12-13, optional on a host or a port): `internet`,
+  `internal` or `unknown`. It says which network the answer came from, which
+  changes what an open port means. Repograph copies it onto the host and port
+  node attrs, lets a port override its host, and drops a value outside those
+  three words.
+
+Versioning and the site (added 2026-12-13):
+
+- Repograph reads any `schema_version` whose major part is `1` as text (`"1.0"`,
+  `"1.1"`), ignores fields it does not know, and refuses another major with a
+  message that names the version it was given. A `schema_version` that is not
+  text is refused rather than guessed at.
+- One inventory means one site. When the store already holds observed hosts and
+  the incoming file names a different `site`, `import-observed` refuses and
+  prints both sites, because the import deletes the stored hosts and their
+  drift history. `--replace-site` accepts the change. Keys that hold the site
+  come with the `phr:` work, so until then a store holds one site.
 
 Repograph import (`phrour-repograph --db DB import-observed FILE`) maps it to
 the graph:
