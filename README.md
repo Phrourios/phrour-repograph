@@ -85,7 +85,7 @@ Phrourios Security builds security operations you can prove. This project is par
 All rights reserved, Soteria Solutions LLC. See [`LICENSE`](LICENSE). Evaluation, internal
 non-commercial use and unmodified package redistribution for installation are allowed.
 Photophore distributions published by Soteria Solutions LLC may bundle unmodified packages under
-the grant in `LICENSE`. Anything else needs written permission. Names: [`TRADEMARK.md`](TRADEMARK.md).
+the grant in `LICENSE`, and a bundled copy may run commercially as part of Photophore. Anything else needs written permission. Names: [`TRADEMARK.md`](TRADEMARK.md).
 
 Security issues: see [`SECURITY.md`](SECURITY.md), or email
 [security@phrourios.com](mailto:security@phrourios.com). Do not open a public issue.
