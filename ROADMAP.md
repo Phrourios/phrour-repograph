@@ -264,9 +264,9 @@ a change touch?
 
 - **Go function-level reach**, behind an optional extra. This is the "Later: more languages"
   item; Go is the language of the packages Photophore matches (Ollama, Grafana, Prometheus,
-  llama-swap). Second-language choice is an open operator decision (Go or JavaScript and
-  TypeScript). Reading `govulncheck` call analysis as hashed evidence may come before an own Go
-  call graph. *Check:* a Go fixture with a known call path changes the code-evidence level.
+  llama-swap). Go is the second language (operator decision, 2026-12-12). Step one reads
+  `govulncheck` call analysis as hashed evidence; an own Go call graph follows only if that
+  evidence is too coarse. *Check:* a Go fixture with a known call path changes the code-evidence level.
 - **Detection and control coverage.** Rule to ATT&CK technique (exists), control to D3FEND
   technique, and coverage gaps per endpoint. *Check:* a path whose technique has no rule is
   listed as a gap.
@@ -298,8 +298,15 @@ M5), the first-class `endpoint` node (M4), and read-only `impact` by default (M6
    download beside the Photophore appliance, open the core and keep a commercial tier, or give a
    written bundling grant to Photophore only. The shared contracts repository is Apache-2.0
    under every option.
-4. **Second language for function-level reach (added 2026-12-12).** Go (the stack Photophore
-   matches) or JavaScript and TypeScript (more client code). The three truths plan recommends Go.
+4. **Second language for function-level reach (added 2026-12-12).** Decided 2026-12-12
+   (operator): Go, starting from `govulncheck` call analysis as hashed evidence. JavaScript and
+   TypeScript come after.
+
+Also decided 2026-12-12 (operator): code evidence from this graph may downgrade an ExploitGraph
+finding to `installed-not-reached` only when the reach document reports the ecosystem as fully
+indexed and the call graph as complete for that package; it never upgrades one. So the reach
+document's `coverage` block must state both facts per ecosystem. Signing sits behind an optional
+`[sign]` extra; the core wheel keeps `dependencies = []`.
 
 ## Not scheduled
 
