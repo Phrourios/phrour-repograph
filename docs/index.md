@@ -10,6 +10,10 @@ Project documents. The README is the entry point; these files carry the detail.
 | `exploitgraph-bridge.md` | The reach document and `import-findings`: the contract with ExploitGraph. |
 | `photophore-bridge.md` | `import-observed` and the read-only store access: the contract with Photophore. |
 | `review.md` | `review`: what a pull request does to the graph, and the CI setup. |
+| `doctor.md` | `doctor`: eight checks for a store or UI that does not work, and the one loopback bind. |
+| `BENCH.md` | The 1,001-file indexing benchmark and its wall-time and memory gate. |
+| `NAME-CHECK.md` | Registry and collision probes behind the 2026-12-02 rename decision. |
+| `ONTOLOGY_ORIGIN.md` | Where the ontology began and how the kinds grew. |
 | `operations-promise.md` | Local only: every network egress, what triggers it, and how to turn it off. |
 | `platforms.md` | Windows and macOS: store paths, Python, and what differs (tested 2026-12-12). |
 | `ui.md` | The web UI: Brief, Review, palette, modes, installing it as an app. |
