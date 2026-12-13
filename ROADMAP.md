@@ -245,8 +245,10 @@ a change touch?
   socket guard).
 - Drop scheduled OSV from 0.6.0 (done above). *Check:* this edit.
 - Licence for bundling: PhrourRepograph is proprietary while Photophore and ExploitGraph are
-  Apache-2.0. A Photophore appliance or Proxmox helper that ships all three needs a written grant
-  or a licence decision (operator, open). Recorded in `TRADEMARK.md` or `LICENSE` when decided.
+  Apache-2.0. Decided 2026-12-12 (operator): PhrourRepograph stays proprietary, and a written
+  grant lets Photophore bundle it in the appliance and the Proxmox helper. *Check:* the grant
+  text is in `LICENSE` or `TRADEMARK.md` and names Photophore and the unmodified-redistribution
+  terms.
 
 ### Phase 1: standard outputs (2027-01 to 2027-03)
 
@@ -294,7 +296,8 @@ M5), the first-class `endpoint` node (M4), and read-only `impact` by default (M6
    Decide whether workspace linker edges live in a provenance-tagged pass
    (`resolved_by = 'workspace_linker'`) or a separate table recomputed after
    `index --workspace`.
-3. **Licence for bundling (added 2026-12-12).** Keep proprietary and ship as a separate optional
+3. **Licence for bundling (added 2026-12-12).** Decided 2026-12-12 (operator): a written grant to
+   Photophore only; the core stays proprietary. Options considered: keep proprietary and ship as a separate optional
    download beside the Photophore appliance, open the core and keep a commercial tier, or give a
    written bundling grant to Photophore only. The shared contracts repository is Apache-2.0
    under every option.
