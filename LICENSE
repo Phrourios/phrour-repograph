@@ -8,8 +8,23 @@ You may install and run this software for evaluation and for your own
 internal, non-commercial use, and you may redistribute unmodified packages
 for installation purposes only.
 
+Photophore bundling grant (2026-12-12). Soteria Solutions LLC gives written
+permission to include unmodified release packages of this software in
+distributions of Photophore that Soteria Solutions LLC publishes, such as the
+appliance image, the Proxmox helper, container images and offline bundles,
+and to redistribute those distributions unmodified. A person who receives
+this software inside such a distribution gets the rights in the paragraph
+above and no others. Photophore's Apache-2.0 licence does not apply to this
+software. This permission does not cover modified copies of this software, a
+fork or derivative of Photophore, or any other product, and it ends for a
+distribution that removes or changes this notice.
+
+Files under vendor/ keep the licence stated in that folder. The vendored
+Security Evidence Format schema and validator are Apache-2.0.
+
 Contributions may be submitted under a contributor licence agreement; see
-CONTRIBUTING.md. Nothing in this notice grants any patent rights.
+CONTRIBUTING.md. Nothing in this notice grants any patent or trademark
+rights; names and marks are covered in TRADEMARK.md.
 
 THIS SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, TO THE
 MAXIMUM EXTENT PERMITTED BY LAW.
