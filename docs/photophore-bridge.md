@@ -111,3 +111,10 @@ Not covered: a sensor on another host (the HMAC push ran over loopback), MAC and
 It does not probe anything, run code, or test a vulnerability. Repograph's own
 `observe` stays its own TCP probe of the operator's named targets; the
 observed inventory adds what the Photophore scanner found beyond that list.
+
+The network answer has one owner. While the store holds hosts from an imported inventory, `up`
+does not schedule `observe` and prints `observe off: Photophore inventory present`, because probes
+of hosts the hub already reports add load and a weaker second answer. Import an inventory with an
+empty `hosts` list and `observe` returns to its own schedule; `has_observed_inventory` in
+`photophore_bridge.py` is the single test both `up` and the map view use, and the Network view
+header names the source: `photophore`, `observe` or `none`.

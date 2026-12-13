@@ -244,6 +244,20 @@ def _service_label(node) -> str:
     return _key_of(node)
 
 
+def has_observed_inventory(conn) -> bool:
+    """True when the store holds a host that a Photophore inventory imported.
+
+    `up` and the map view ask this one question to decide who owns the network answer, so the
+    planner cannot start probing hosts while the hub already supplies them. The test is a range on
+    the indexed key, so a store with a million code nodes answers it as fast as an empty one.
+    """
+    _kind, prefix = OWNED[0]  # host:observed:
+    row = conn.execute(
+        "SELECT 1 FROM nodes WHERE key >= ? AND key < ? LIMIT 1", (prefix, prefix + "\uffff")
+    ).fetchone()
+    return row is not None
+
+
 def existing_observed(conn) -> list[dict]:
     """The observed nodes currently in the store, as plain dicts. Reads only."""
     clause, params = _owned_clause()

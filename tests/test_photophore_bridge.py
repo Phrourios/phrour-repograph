@@ -556,3 +556,19 @@ def test_gone_host_uses_its_key_address_when_attrs_are_unreadable(tmp_path):
     )
     assert code == 0, err
     assert json.loads(out)["drift"]["gone_hosts"] == ["192.168.1.20", "192.168.1.30"]
+
+
+def test_has_observed_inventory_answers_for_the_freeze(tmp_path: Path):
+    """`up` freezes observe on this one answer, so it must follow the import and a removal."""
+    from phrour_repograph.photophore_bridge import has_observed_inventory
+
+    graph = Graph(tmp_path / "graph.db")
+    try:
+        graph.conn.execute("INSERT INTO nodes (key, kind, name) VALUES ('host:10.0.0.1:gw', 'host', 'gw')")
+        assert has_observed_inventory(graph.conn) is False  # a host from a compose file is no inventory
+        import_observed(graph, write(tmp_path, inventory(two_hosts())))
+        assert has_observed_inventory(graph.conn) is True
+        graph.conn.execute("DELETE FROM nodes WHERE substr(key, 1, 14) = 'host:observed:'")
+        assert has_observed_inventory(graph.conn) is False
+    finally:
+        graph.close()

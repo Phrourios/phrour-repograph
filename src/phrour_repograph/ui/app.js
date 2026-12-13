@@ -890,9 +890,17 @@ async function loadNetwork(live) {
     hosts.forEach((h) => { tally[h.status] = (tally[h.status] || 0) + 1; });
     const ports = hosts.flatMap((h) => h.ports);
     const lat = ports.map((p) => p.latency_ms).filter((v) => v != null).sort((a, b) => a - b);
-    $("net-run").textContent = run
+    const probe = run
       ? `Run #${run.id}, ${ago(run.finished)} (${fmt(d.live.runs)} runs kept). One TCP connect per listed port, nothing sent. A refused connect still proves the host is up.`
       : "No observe run yet. Configure [observe] in the operator config and run: phrour-repograph observe";
+    // Who owns the network answer. Photophore wins, because up freezes observe while its inventory
+    // is in the store, so this map then shows the last run from before the freeze.
+    const SOURCE_NOTE = {
+      photophore: " Network source: Photophore's inventory below. Our own probes stay off while it is here, so this map holds the last run from before that freeze.",
+      observe: " Network source: our own observe probes.",
+      none: " No network source yet: import a Photophore inventory or set [observe] targets.",
+    };
+    $("net-run").textContent = probe + (SOURCE_NOTE[d.source] || "");
     const t = (n, l, c) => el("div", { class: "t" }, el("b", { fg: c }, n), el("span", {}, l));
     fill($("net-tally"), t(fmt(tally.up), "up", "#5fd38d"), t(fmt(tally["no-answer"]), "no answer", "#ff6b6b"),
       t(`${ports.filter((p) => p.state === "open").length}/${ports.length}`, "ports open"), t(lat.length ? lat[Math.floor(lat.length / 2)].toFixed(1) + "ms" : "–", "median"));

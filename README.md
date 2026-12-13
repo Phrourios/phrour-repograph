@@ -50,12 +50,15 @@ Support` on macOS, `%LOCALAPPDATA%` on Windows); `--db PATH` picks another file.
 Eight views: Brief, Changes, Atlas, Attack paths, Review, Impact, Network, Overview. Run a pull
 request review from the page and copy the PR comment or the `pytest` command, search with `Ctrl+K`,
 switch between Guided and Expert modes, and install it as an app. Network shows our probe map and
-Photophore's observed inventory side by side. Details: [`docs/ui.md`](docs/ui.md).
+Photophore's observed inventory side by side, and names which of the two answers. Details:
+[`docs/ui.md`](docs/ui.md).
 
 ## Integrations
 
 - **Photophore.** `import-observed` reads its inventory. A host or AI service that appears or
-  leaves becomes an event in Changes. [`docs/photophore-bridge.md`](docs/photophore-bridge.md)
+  leaves becomes an event in Changes. While its inventory is in the store, `up` keeps `observe` off:
+  the hub owns the network answer, and the Network view says which source answers.
+  [`docs/photophore-bridge.md`](docs/photophore-bridge.md)
 - **ExploitGraph.** `reach --json` hands it the chains to third-party code; `import-findings`
   reads its findings back. [`docs/exploitgraph-bridge.md`](docs/exploitgraph-bridge.md)
 

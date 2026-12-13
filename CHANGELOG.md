@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- The network answer now has one owner. While the store holds hosts that `import-observed` wrote,
+  `up` does not schedule `observe` and prints `observe off: Photophore inventory present`, because
+  probing hosts the hub already reports adds load and a weaker second answer. `/api/map` gained
+  `source` (`photophore`, `observe` or `none`) and the Network view header names it, so a probe map
+  left from before the freeze cannot read as a current one. `has_observed_inventory` is the single
+  test both callers use. Four cases in `tests/test_live.py` and
+  `tests/test_photophore_bridge.py`, one of them with `socket.socket` replaced by a class that
+  raises.
+
 ## [0.3.3] - 2026-12-12
 
 ### Added
