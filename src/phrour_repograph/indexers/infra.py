@@ -272,6 +272,50 @@ def _port_number(value) -> tuple[int, str] | None:
     return number, protocol
 
 
+def _port_mapping(value) -> dict:
+    """The host side of a Compose port mapping: `127.0.0.1:8080:8080` names an address and a port.
+
+    Compose publishes what `ports:` lists. `8080` publishes container 8080 on every address with a
+    host port the runtime picks, `8080:8080` names the host port, and `127.0.0.1:8080:8080` names
+    the address too. A range or an IPv6 address is reported with no host side rather than guessed,
+    which is what `_port_number` does with the port itself. The declared inventory needs this, so
+    the hub can tell a published port from one the file keeps inside the network.
+    """
+    if isinstance(value, int):
+        return {}
+    if isinstance(value, dict):
+        mapping = {}
+        host_ip = value.get("host_ip")
+        if isinstance(host_ip, str) and host_ip.strip():
+            mapping["host_ip"] = host_ip.strip()
+        published = value.get("published", value.get("host_port"))
+        if isinstance(published, str) and published.isdigit():
+            published = int(published)
+        if isinstance(published, int) and 0 < published < 65536:
+            mapping["host_port"] = published
+        return mapping
+    text = str(value).strip()
+    if text.startswith("[") or "[" in text:  # an IPv6 host: not guessed here
+        return {}
+    if "/" in text:
+        text = text.rsplit("/", 1)[0]
+    parts = [part.strip() for part in text.split(":")]
+    if len(parts) == 2:
+        host, _container = parts
+    elif len(parts) >= 3:
+        host_ip, host, _container = parts[-3], parts[-2], parts[-1]
+    else:
+        return {}
+    mapping: dict = {}
+    if len(parts) >= 3 and host_ip:
+        mapping["host_ip"] = host_ip
+    if host.isdigit():
+        number = int(host)
+        if 0 < number < 65536:
+            mapping["host_port"] = number
+    return mapping
+
+
 _MAPPING_KEY_RE = re.compile(r'^\s*(?:"([^"]+)"|([^":#\s]+))\s*:\s*$')
 
 
@@ -774,6 +818,8 @@ def _index_compose(text: str, context: Context, relative: str) -> tuple[list[Nod
             if not spec_port:
                 continue
             number, protocol = spec_port
+            attrs: dict = {"container_port": number, "protocol": protocol}
+            attrs.update(_port_mapping(entry))  # host_ip and host_port, when the file names them
             collector.node(_port_node(context.repo, number, protocol))
             collector.edge(
                 Edge(
@@ -782,7 +828,7 @@ def _index_compose(text: str, context: Context, relative: str) -> tuple[list[Nod
                     kind="exposes",
                     path=relative,
                     line=line,
-                    attrs={"container_port": number, "protocol": protocol},
+                    attrs=attrs,
                 )
             )
 

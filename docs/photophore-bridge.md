@@ -28,6 +28,10 @@ From these it raises hub events under the keyless sensor `integ-repograph`:
 | `asset.unlisted` | low | The Photophore scanner found a host the ping map does not list |
 | `vuln.match` | medium | A new `vulnerability` node appeared in the graph |
 
+Added 2026-12-13: the declared inventory below carries these facts with a file and a line for each,
+and is the way to read them in the appliance (ROADMAP.md, Phase 0). These two opens stay for the
+standalone install until the hub switches.
+
 ## Direction 2: Photophore to Repograph (the observed inventory)
 
 Each sync writes `observed-inventory.json` (default
@@ -71,6 +75,23 @@ Field rules:
 - `ai_service` is true when a Photophore AI check identified the service; then
   `product` is the check name (`llama-swap`, `ollama`, `open-webui`, `vllm`,
   `lm-studio`, `llama.cpp-server`, `comfyui`, `openai-compatible`).
+- `exposure` (added 2026-12-13, optional on a host or a port): `internet`,
+  `internal` or `unknown`. It says which network the answer came from, which
+  changes what an open port means. Repograph copies it onto the host and port
+  node attrs, lets a port override its host, and drops a value outside those
+  three words.
+
+Versioning and the site (added 2026-12-13):
+
+- Repograph reads any `schema_version` whose major part is `1` as text (`"1.0"`,
+  `"1.1"`), ignores fields it does not know, and refuses another major with a
+  message that names the version it was given. A `schema_version` that is not
+  text is refused rather than guessed at.
+- One inventory means one site. When the store already holds observed hosts and
+  the incoming file names a different `site`, `import-observed` refuses and
+  prints both sites, because the import deletes the stored hosts and their
+  drift history. `--replace-site` accepts the change. Keys that hold the site
+  come with the `phr:` work, so until then a store holds one site.
 
 Repograph import (`phrour-repograph --db DB import-observed FILE`) maps it to
 the graph:
@@ -85,6 +106,35 @@ Every edge from an import has `provenance = "observed"` and confidence 1.0
 for host and port, 0.8 for service (banners can lie). A re-import replaces
 all `*:observed:*` nodes and their edges, so a host that left the network
 leaves the graph. An import never opens a network connection.
+
+## Direction 1b: Repograph to Photophore, the declared inventory (added 2026-12-13)
+
+`phrour-repograph --db STORE declared --json` writes `phrour-repograph.declared-inventory` 1.0 to
+stdout, or to `--out FILE`. Photophore can compute declared-versus-observed drift from this one
+file, with no `graph.db` handle.
+
+| Field | Content |
+|---|---|
+| `schema`, `schema_version`, `generator` | `phrour-repograph.declared-inventory`, `1.0`, the engine version and the ontology version |
+| `store.content_sha256` | the store fingerprint, with `method` naming how it is computed, so the hub can tell a refresh from a change |
+| `coverage.iac_read`, `coverage.iac_not_read` | which infrastructure formats were read (Dockerfile, Compose, Kubernetes, Terraform, CloudFormation) and which were not (Ansible, Proxmox or QEMU, systemd, firewall or router config). A declared address from an unread format cannot appear in the file |
+| `counts` | the store-wide counts the hub shows: `repositories`, `files`, `nodes`, `edges`, `dependencies`, `endpoints`, `advisories`, `hosts`, `services`, and the declared `declared_ports`, `declared_images`, `declared_bindings` |
+| `repos[]` | one entry per repository, with `services`, `ports`, `images`, `bindings` and `hosts` |
+| `limits` | what a consumer must not read into the file |
+
+Every entry names the file and the line that declares it and carries the graph's `provenance` and
+`confidence`. A port entry is `{"number", "protocol", "declared_by", "declared_kind", "source",
+"provenance", "confidence"}`; a binding adds `address`, `host_port`, `container_port` and the
+service it belongs to. The line points at the block that holds the declaration, which is where the
+indexer records it (the Compose service key, not the port list a few lines below). A Compose
+mapping that names no host port is a port and not a binding, because the runtime picks that port.
+Keys that contain `:observed:` are Photophore's own answers, so no declared list holds one; the
+`counts` block covers the whole store, those nodes included, and `limits` says so.
+
+Drift, from this file alone: a scanner host or open port with no matching `ports` or `bindings`
+entry is `asset.unlisted`, and a declared binding the scanner never saw is the reverse case. The
+bytes are deterministic (sorted keys, sorted lists, no wall clock), so a hash of the file is a valid
+change signal.
 
 ## Live verification (2026-12-12)
 
