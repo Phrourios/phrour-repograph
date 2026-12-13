@@ -13,8 +13,10 @@ permission to include unmodified release packages of this software in
 distributions of Photophore that Soteria Solutions LLC publishes, such as the
 appliance image, the Proxmox helper, container images and offline bundles,
 and to redistribute those distributions unmodified. A person who receives
-this software inside such a distribution gets the rights in the paragraph
-above and no others. Photophore's Apache-2.0 licence does not apply to this
+this software inside such a distribution may install and run it, including
+for commercial purposes, but only as a component of that Photophore
+distribution. Any other use of that copy is limited to the rights in the
+paragraph above. Photophore's Apache-2.0 licence does not apply to this
 software. This permission does not cover modified copies of this software, a
 fork or derivative of Photophore, or any other product, and it ends for a
 distribution that removes or changes this notice.
