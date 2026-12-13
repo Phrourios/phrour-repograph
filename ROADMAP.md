@@ -96,7 +96,8 @@ Order of work: M1 and M4 in parallel, then M2, M3, M5, M6.
   is unchanged before and after `observe`.
   (2026-12-12, three truths plan: `observe` is frozen as a standalone convenience. Photophore
   owns live probing, scope files and deny lists. When Photophore's observed inventory is
-  present, the network view reads it through `import-observed` and says which source it used.)
+  present, the network view reads it through `import-observed` and says which source it used.
+  *Built 2026-12-13:* the Phase 0 item below.)
 - **M3. Semantic side index (`[vectors]` extra).** `embed` writes `.phrour-repograph/vectors.db`
   from node names, paths, docstrings and doc text. `search --semantic` returns entry nodes with a
   score and the label `ranked`. The deterministic commands never read this file. The core wheel
@@ -242,7 +243,11 @@ a change touch?
 
 - Freeze `observe`; network view reads Photophore's inventory when present and names its
   source. *Check:* with an inventory file present the network view opens no socket (test with a
-  socket guard).
+  socket guard). *Done 2026-12-13:* `_plan_observe` asks `has_observed_inventory` before it reads
+  the config and prints `observe off: Photophore inventory present`; `/api/map` answers `source`
+  (`photophore`, `observe`, `none`) and the Network header names it. `tests/test_live.py` gives an
+  `up` with `[observe]` targets an imported inventory, swaps `socket.socket` for a class that
+  raises, and runs the planning and the map call with no socket opened.
 - Drop scheduled OSV from 0.6.0 (done above). *Check:* this edit.
 - Licence for bundling: PhrourRepograph is proprietary while Photophore and ExploitGraph are
   Apache-2.0. Decided 2026-12-12 (operator): PhrourRepograph stays proprietary, and a written

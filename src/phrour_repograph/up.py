@@ -284,9 +284,26 @@ class Up:
             graph.close()
         self.say(f"observe: {summary['probes']} probe(s) over {summary['targets']} target(s)")
 
+    def _photophore_inventory(self) -> bool:
+        """True when the store holds hosts that Photophore's inventory imported."""
+        if not self.o.db.exists():
+            return False
+        from .photophore_bridge import has_observed_inventory
+
+        graph = Graph.open_readonly(self.o.db)
+        try:
+            return has_observed_inventory(graph.conn)
+        finally:
+            graph.close()
+
     def _plan_observe(self) -> None:
         from . import observe
 
+        if self._photophore_inventory():
+            # Photophore scans the network. Probing the same hosts again would add load and a
+            # second, weaker answer, so the hub owns the network while its inventory is here.
+            self.say("observe off: Photophore inventory present")
+            return
         try:
             config = observe.load_config()
         except observe.ObserveConfigError as exc:

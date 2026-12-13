@@ -490,8 +490,14 @@ class App:
         return {"advisories": sorted(rows, key=lambda r: r["node"]["key"])}
 
     def api_map(self, params: dict) -> dict:
-        """Graph hosts and services, joined with the newest `observe` run."""
+        """Graph hosts and services, joined with the newest `observe` run.
+
+        `source` names who owns the network answer: `photophore` when the store holds an imported
+        inventory, `observe` when only our own probes are here, `none` while neither has run.
+        Photophore wins, because `up` freezes `observe` while its inventory is present.
+        """
         from phrour_repograph.observe import ObservationStore, host_status
+        from phrour_repograph.photophore_bridge import has_observed_inventory
 
         samples = _int(params, "history", 24, 0, 200)
         graph = self._graph()
@@ -505,6 +511,7 @@ class App:
                         if other and other.get("kind") == "port":
                             ports.append(other["name"])
                     assets.append(_summary(node) | {"ports": sorted(ports)})
+            photophore = has_observed_inventory(graph.conn)
         finally:
             graph.close()
         live: dict = {"run": None, "hosts": []}
@@ -524,7 +531,13 @@ class App:
             finally:
                 store.close()
             live = {"run": latest["run"], "hosts": hosts, "runs": runs}
-        return {"assets": sorted(assets, key=lambda a: a["key"]), "live": live}
+        if photophore:
+            source = "photophore"
+        elif live.get("run") is not None or live.get("runs"):
+            source = "observe"
+        else:
+            source = "none"
+        return {"assets": sorted(assets, key=lambda a: a["key"]), "live": live, "source": source}
 
     # ---------- posture: the whole store as one exposure picture ----------
     def _repo_reach(self, graph: Graph, repo: str) -> dict | None:

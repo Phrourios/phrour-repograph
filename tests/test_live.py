@@ -490,3 +490,80 @@ def test_read_only_store_folder_opens_immutable(tmp_path: Path, store: Path):
     finally:
         os.chmod(store.parent, 0o700)
     assert stats["nodes"]
+
+
+# ---------- who owns the network: the observe freeze (2026-12-13) ----------
+
+def observed_inventory(address: str = "10.0.0.50") -> dict:
+    """One host, as Photophore writes observed-inventory.json."""
+    return {
+        "schema": "photophore.observed-inventory",
+        "schema_version": "1.0",
+        "generator": {"name": "photophore", "version": "0.1.0"},
+        "site": "lab",
+        "observed_at": "2026-12-13T09:00:00Z",
+        "provenance": "observed",
+        "hosts": [
+            {"address": address, "ports": [
+                {"port": 22, "protocol": "tcp", "service": "ssh", "product": "OpenSSH",
+                 "version": "9.9", "ai_service": False}]},
+        ],
+    }
+
+
+def observe_config_with_a_target(tmp_path: Path) -> Path:
+    """An [observe] config with a target, so observe would run if nothing froze it."""
+    path = tmp_path / "config.toml"
+    path.write_text(
+        '[observe]\nallow = ["10.0.0.0/8"]\ntimeout = 0.5\n'
+        '[[observe.target]]\naddress = "10.0.0.50"\nports = [22]\nname = "gw"\n'
+    )
+    return path
+
+
+class _NoSocket:
+    """Stand in for socket.socket: one constructed means a probe was attempted."""
+
+    def __init__(self, *args, **kwargs):
+        raise AssertionError("a socket opened while Photophore owned the network")
+
+
+def test_photophore_inventory_freezes_observe(tmp_path: Path, store: Path, monkeypatch, capsys):
+    from phrour_repograph.up import Up, UpOptions
+
+    inventory = tmp_path / "observed.json"
+    inventory.write_text(json.dumps(observed_inventory()), encoding="utf-8")
+    assert main(["--db", str(store), "import-observed", str(inventory)]) == 0
+    monkeypatch.setenv("PHROUR_REPOGRAPH_CONFIG", str(observe_config_with_a_target(tmp_path)))
+    monkeypatch.setattr(socket, "socket", _NoSocket)
+
+    up = Up(UpOptions(db=store, paths=[]))
+    up._plan_observe()  # must not reach the config, the store, or the network
+    assert up._observe is None
+    assert "observe off: Photophore inventory present" in capsys.readouterr().err
+    assert App(store).api_map({})["source"] == "photophore"  # the map says who answers
+
+
+def test_observe_is_still_planned_without_an_inventory(tmp_path: Path, store: Path, monkeypatch, capsys):
+    from phrour_repograph.up import Up, UpOptions
+
+    monkeypatch.setenv("PHROUR_REPOGRAPH_CONFIG", str(observe_config_with_a_target(tmp_path)))
+    up = Up(UpOptions(db=store, paths=[]))
+    up._plan_observe()
+    assert up._observe is not None and len(up._observe.targets) == 1
+    assert "observe on: 1 target(s)" in capsys.readouterr().err
+    assert App(store).api_map({})["source"] == "none"  # no inventory, no probe run yet
+
+
+def test_map_source_is_observe_after_our_own_run(store: Path):
+    obs = store.parent / "observations.db"
+
+    def prober(ip, port, timeout):
+        return "open", 1.0, None
+
+    db = observe.ObservationStore(obs)
+    try:
+        observe.run(_cfg(target=[{"address": "127.0.0.1", "ports": [9]}]), db, prober=prober)
+    finally:
+        db.close()
+    assert App(store).api_map({})["source"] == "observe"

@@ -119,6 +119,11 @@ its ports, service names and AI ports, plus the newest `observed_at`. A row open
 `phrour-repograph import-observed FILE` command. The Brief carries a compact "Observed network"
 card with the host, service and AI counts and the same timestamp; its Go button opens Network.
 
+`GET /api/map` also answers `source`: `photophore`, `observe` or `none`, and the ping map header
+names who answers. While an imported inventory is in the store, `up` keeps `observe` off
+(`docs/photophore-bridge.md`), so the probe map then holds the last run from before that freeze and
+the header says so instead of looking current.
+
 ## Command palette
 
 `Ctrl+K` (or the lines button at the top) lists every view, the common actions (review, copy the
