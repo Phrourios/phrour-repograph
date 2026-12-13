@@ -352,19 +352,21 @@ def test_observed_exits_2_on_a_bad_file_or_graph(tmp_path):
 @pytest.mark.parametrize("overrides, needle", [
     ({"schema": "photophore.other"}, "schema is 'photophore.other'"),
     ({"schema_version": "2.0"}, "schema_version is '2.0'"),
+    ({"schema_version": "3.1"}, "schema_version is '3.1'"),
+    # A number is not the contract's text, so it is refused rather than guessed at.
     ({"schema_version": 1.0}, "schema_version is '1.0'"),
     ({"hosts": "nope"}, "no 'hosts' list"),
 ])
 def test_wrong_schema_is_refused(tmp_path, overrides, needle):
+    """Major 1 as text is read; anything else is refused and nothing is written."""
     db = tmp_path / "graph.db"
     graph = Graph(db)
     with pytest.raises(ObservedError) as caught:
         import_observed(graph, write(tmp_path, inventory(two_hosts(), **overrides)))
     graph.close()
-    if overrides.get("schema_version") == 1.0:
-        assert "this tool reads '1.0' only" in str(caught.value)
-    else:
-        assert needle in str(caught.value)
+    assert needle in str(caught.value)
+    if "schema_version" in overrides:
+        assert "text major 1" in str(caught.value)
 
     code, out, err = run(["--db", str(db), "import-observed", str(tmp_path / "observed-inventory.json")])
     assert code == 2
@@ -570,5 +572,113 @@ def test_has_observed_inventory_answers_for_the_freeze(tmp_path: Path):
         assert has_observed_inventory(graph.conn) is True
         graph.conn.execute("DELETE FROM nodes WHERE substr(key, 1, 14) = 'host:observed:'")
         assert has_observed_inventory(graph.conn) is False
+    finally:
+        graph.close()
+
+
+# ---------- contract 1.x, exposure and the site guard (2026-12-13) ----------
+
+def test_a_minor_version_imports_and_keeps_exposure(tmp_path: Path):
+    """1.1 adds a field. The reader takes the one it knows and ignores the rest."""
+    from phrour_repograph.photophore_bridge import existing_observed
+
+    hosts = one_ai_host()
+    hosts[0]["exposure"] = "internet"
+    hosts[0]["ports"][0]["exposure"] = "internal"
+    document = inventory(hosts, schema_version="1.1", sensor_timezone="UTC")
+    graph = Graph(tmp_path / "graph.db")
+    try:
+        summary = import_observed(graph, write(tmp_path, document, "one-one.json"))
+        assert summary["hosts"] == 1 and summary["skipped"] == []
+        attrs = {row["key"]: row["attrs"] for row in existing_observed(graph.conn)}
+        assert attrs["host:observed:192.168.1.40"]["exposure"] == "internet"
+        # A port may sit on a different network than the host answer names.
+        assert attrs["port:observed:192.168.1.40:11434/tcp"]["exposure"] == "internal"
+    finally:
+        graph.close()
+
+
+def test_a_port_inherits_the_host_exposure(tmp_path: Path):
+    from phrour_repograph.photophore_bridge import existing_observed
+
+    hosts = one_ai_host()
+    hosts[0]["exposure"] = "Internal"
+    graph = Graph(tmp_path / "graph.db")
+    try:
+        import_observed(graph, write(tmp_path, inventory(hosts, schema_version="1.1")))
+        attrs = {row["key"]: row["attrs"] for row in existing_observed(graph.conn)}
+        assert attrs["port:observed:192.168.1.40:11434/tcp"]["exposure"] == "internal"
+    finally:
+        graph.close()
+
+
+def test_an_unknown_exposure_word_is_dropped(tmp_path: Path):
+    from phrour_repograph.photophore_bridge import existing_observed
+
+    hosts = one_ai_host()
+    hosts[0]["exposure"] = "dmz"
+    graph = Graph(tmp_path / "graph.db")
+    try:
+        import_observed(graph, write(tmp_path, inventory(hosts, schema_version="1.1")))
+        attrs = {row["key"]: row["attrs"] for row in existing_observed(graph.conn)}
+        assert "exposure" not in attrs["host:observed:192.168.1.40"]
+    finally:
+        graph.close()
+
+
+@pytest.mark.parametrize("version", ["2.0", "2", "0.9", "", None, 2.0])
+def test_another_major_is_refused(tmp_path: Path, version):
+    document = inventory(one_ai_host())
+    if version is None:
+        document.pop("schema_version")
+    else:
+        document["schema_version"] = version
+    graph = Graph(tmp_path / "graph.db")
+    try:
+        with pytest.raises(ObservedError, match="major 1"):
+            import_observed(graph, write(tmp_path, document, "wrong-major.json"))
+    finally:
+        graph.close()
+
+
+def site_document(site: str, address: str) -> dict:
+    return inventory([{"address": address, "ports": [{"port": 22, "protocol": "tcp"}]}], site=site)
+
+
+def test_a_site_change_is_refused_until_told_to_replace(tmp_path: Path):
+    from phrour_repograph.photophore_bridge import existing_observed
+
+    db = tmp_path / "graph.db"
+    graph = Graph(db)
+    try:
+        import_observed(graph, write(tmp_path, site_document("home", "192.168.1.20"), "home.json"))
+    finally:
+        graph.close()
+    office = write(tmp_path, site_document("office", "10.20.0.5"), "office.json")
+
+    code, _out, err = run(["--db", str(db), "import-observed", str(office)])
+    assert code == 2
+    assert "site is 'office'" in err and "'home'" in err and "--replace-site" in err
+    def hosts() -> list[str]:
+        graph = Graph(db)
+        try:
+            return sorted(row["name"] for row in existing_observed(graph.conn) if row["kind"] == "host")
+        finally:
+            graph.close()
+
+    assert hosts() == ["192.168.1.20"]  # refused: the store still holds the first site
+
+    code, _out, _err = run(["--db", str(db), "import-observed", str(office), "--replace-site"])
+    assert code == 0
+    assert hosts() == ["10.20.0.5"]
+
+
+def test_the_same_site_imports_again_without_the_flag(tmp_path: Path):
+    db = tmp_path / "graph.db"
+    graph = Graph(db)
+    try:
+        import_observed(graph, write(tmp_path, site_document("home", "192.168.1.20"), "a.json"))
+        summary = import_observed(graph, write(tmp_path, site_document("home", "192.168.1.21"), "b.json"))
+        assert summary["site"] == "home" and summary["hosts"] == 1
     finally:
         graph.close()

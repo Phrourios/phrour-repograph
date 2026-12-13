@@ -257,6 +257,12 @@ a change touch?
   `docs/photophore-bridge.md`, seven cases in `tests/test_declared.py`. Ansible and Proxmox are
   named in `coverage.iac_not_read`: no indexer reads them, so no address from those files can appear.
   The same section must land in Photophore's copy of the bridge doc, which is a byte pair.
+- Accept observed-inventory 1.x, read `exposure`, and refuse a quiet site change. *Check:* a 1.1
+  fixture with `exposure` imports and keeps it; a site change is refused.
+  *Done 2026-12-13:* `_read` takes any major `1` as text and refuses the rest, `_exposure` maps the
+  three words onto host and port attrs (a port overrides its host, an unknown word is dropped), and
+  `stored_observed_site` plus `--replace-site` guard the site. Site-qualified keys stay with the
+  `phr:` work, so a store holds one site until then.
 - Drop scheduled OSV from 0.6.0 (done above). *Check:* this edit.
 - Licence for bundling: PhrourRepograph is proprietary while Photophore and ExploitGraph are
   Apache-2.0. Decided 2026-12-12 (operator): PhrourRepograph stays proprietary, and a written

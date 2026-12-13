@@ -7,6 +7,13 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- `import-observed` reads any observed inventory whose major `schema_version` is `1` as text
+  (`"1.0"`, `"1.1"`) and ignores fields it does not know, so Photophore can add a field without a
+  Repograph release. A host or port may carry `exposure` (`internet`, `internal`, `unknown`): it
+  lands on the node attrs, a port may override its host, and a value outside those three words is
+  dropped. An inventory from a different `site` than the stored observed hosts is refused with both
+  names, and `--replace-site` accepts it, because the import deletes those hosts and their drift
+  history. Twelve cases in `tests/test_photophore_bridge.py`.
 - `declared`: writes `phrour-repograph.declared-inventory` 1.0, the file Photophore reads instead of
   opening `graph.db`. Per repository it lists the services, ports, images and Compose host bindings
   the infrastructure files declare, each with the file, line, provenance and confidence the graph
