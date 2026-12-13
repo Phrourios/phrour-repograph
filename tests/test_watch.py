@@ -248,3 +248,14 @@ def test_impact_refresh_waits_for_the_writer_lock(tmp_path: Path):
         assert worker.is_alive() and not done  # blocked behind the held lock
     worker.join(timeout=20)
     assert done and done[0] in (0, 1)
+
+
+def test_virtualenv_under_any_name_is_skipped(tmp_path, repo):
+    # A venv named `.venv-docs` is not in SKIP_DIRS by name; its pyvenv.cfg marks it.
+    write(repo, {".venv-docs/pyvenv.cfg": "home = /usr/bin\n",
+                 ".venv-docs/lib/python3/site-packages/jnius/__init__.py": "import jnius\n",
+                 "docs-env/pyvenv.cfg": "home = /usr/bin\n", "docs-env/x.py": ""})
+    walked = [p.relative_to(repo).as_posix() for p in iter_files(repo)]
+    assert not [p for p in walked if p.startswith((".venv-docs/", "docs-env/"))]
+    scanned = [entry[0].relative_to(repo).as_posix() for entry in scan_tree(repo, None).values()]
+    assert scanned == walked
