@@ -94,6 +94,9 @@ Order of work: M1 and M4 in parallel, then M2, M3, M5, M6.
   *Check:* a test proves a denied address is never connected to, even when allowlisted; a run
   against a local listener records `open`, a closed port records `closed`, and `export` output
   is unchanged before and after `observe`.
+  (2026-12-12, three truths plan: `observe` is frozen as a standalone convenience. Photophore
+  owns live probing, scope files and deny lists. When Photophore's observed inventory is
+  present, the network view reads it through `import-observed` and says which source it used.)
 - **M3. Semantic side index (`[vectors]` extra).** `embed` writes `.phrour-repograph/vectors.db`
   from node names, paths, docstrings and doc text. `search --semantic` returns entry nodes with a
   score and the label `ranked`. The deterministic commands never read this file. The core wheel
@@ -179,6 +182,10 @@ The Actions step is documented, not yet run in a live pipeline.
 
 - ExploitGraph runs on a schedule against OSV; `import-findings` and `record` turn a new
   advisory on a package an endpoint reaches into a critical event with its call path.
+  (2026-12-12, three truths plan: dropped from this repository. ExploitGraph owns advisory
+  refresh and its data packs, so there is one source of advisory truth and one snapshot hash per
+  record. PhrourRepograph keeps `import-findings` and `record`; the schedule runs in Photophore
+  or ExploitGraph.)
 - The host view joins code to the network: open port to service to image to repository to
   endpoint, so "port 8080 opened on ct105" links to the code that listens there.
 - *Check:* a fixture advisory published after the baseline produces exactly one critical event
@@ -203,6 +210,77 @@ The Actions step is documented, not yet run in a live pipeline.
 - *Check:* a clean machine follows the README from install to a first Changes event with no
   other help.
 
+## Three truths plan (added 2026-12-12)
+
+An internal review of ExploitGraph, PhrourRepograph and Photophore (2026-12-12) gives each product
+one truth. PhrourRepograph owns what is declared: code and infrastructure as written, and what a
+change touches. Photophore owns what is observed (the live network, hosts and decoys).
+ExploitGraph owns what is assessed (which advisories matter here and what to do first). The
+review text is internal; this section records what it adds. The plan above is kept as written.
+
+**PhrourRepograph's question:** what does this code and infrastructure actually do, and what does
+a change touch?
+
+- Owns: the code and IaC graph, function-level reach per language, an SBOM generated from source
+  with occurrence and call-path evidence, declared infrastructure (ports, services, images from
+  Compose, Kubernetes, Terraform), detection and control coverage (Sigma and YARA to ATT&CK,
+  controls to D3FEND), change impact, test selection, `review`, and SARIF output.
+- Never: fetches advisories, probes a network beyond the frozen `observe`, executes analysed
+  code, or puts a model in the answer path.
+
+### Overlaps removed
+
+| Overlap | Decision |
+|---|---|
+| Live probing (`observe` and the Photophore scanner) | `observe` frozen for standalone use. `import-observed` (contract 1.0, shipped 2026-12-12) is the network source in the stack; the network view labels its source |
+| Advisory fetching (0.6.0 scheduled OSV) | Dropped here; ExploitGraph owns refresh and data packs; `import-findings` stays |
+| "Attack paths" here and "Paths" in ExploitGraph | This view becomes "Code paths" (endpoint to function to dependency). ExploitGraph draws "Exposure paths" (zone to host to package to advisory) and embeds the code path as evidence |
+| Three `history.db` schemas | One `phrourios.change-event` envelope in the shared contracts repository; each product keeps its own file |
+| Three consoles | `serve-ui` stays complete for standalone use; in hub mode Photophore links or embeds views under one design system |
+
+### Phase 0: now to 2027-01-05
+
+- Freeze `observe`; network view reads Photophore's inventory when present and names its
+  source. *Check:* with an inventory file present the network view opens no socket (test with a
+  socket guard).
+- Drop scheduled OSV from 0.6.0 (done above). *Check:* this edit.
+- Licence for bundling: PhrourRepograph is proprietary while Photophore and ExploitGraph are
+  Apache-2.0. A Photophore appliance or Proxmox helper that ships all three needs a written grant
+  or a licence decision (operator, open). Recorded in `TRADEMARK.md` or `LICENSE` when decided.
+
+### Phase 1: standard outputs (2027-01 to 2027-03)
+
+- **SARIF 2.1.0** for `review` and `impact`. *Check:* uploads to GitHub and Forgejo code scanning
+  on a fixture repository.
+- **CycloneDX 1.6 SBOM from source** with occurrence evidence. *Check:* ExploitGraph assesses it
+  with no other SBOM.
+- **Reach document 1.x** adds `language` and `function` fields; contract change in both
+  repositories, as `docs/exploitgraph-bridge.md` requires.
+- **Shared contracts.** Vendor a pinned copy of `phrourios-contracts` (keys, change-event,
+  data-pack manifest, the public SEF schema) and validate outputs against it in CI, as the SEF
+  1.0 schema is vendored today.
+
+### Phase 2: depth (2027-04 to 2027-06)
+
+- **Go function-level reach**, behind an optional extra. This is the "Later: more languages"
+  item; Go is the language of the packages Photophore matches (Ollama, Grafana, Prometheus,
+  llama-swap). Second-language choice is an open operator decision (Go or JavaScript and
+  TypeScript). Reading `govulncheck` call analysis as hashed evidence may come before an own Go
+  call graph. *Check:* a Go fixture with a known call path changes the code-evidence level.
+- **Detection and control coverage.** Rule to ATT&CK technique (exists), control to D3FEND
+  technique, and coverage gaps per endpoint. *Check:* a path whose technique has no rule is
+  listed as a gap.
+- **Signed evidence.** DSSE envelopes with hybrid Ed25519 + ML-DSA signatures behind an optional
+  `[sign]` extra; the core wheel keeps `dependencies = []`. *Check:* a tampered record fails
+  verification.
+
+### Phase 3: the triple (2027-07 to 2027-12)
+
+- The code half of the exposure-to-function path: Photophore exposure, ExploitGraph advisory
+  path and this graph's code path in one view, with detection coverage on the same host.
+- Reachability benchmark with ExploitGraph: false reachable and missed reachable, published.
+- Control evidence tags (NIST SP 800-53 RA-5, SI-2, CM-8, SR-3, SR-4, CA-7 and SSDF tasks).
+
 ## Open decisions
 
 Decided in 0.2.0 (2026-12-03 to 2026-12-05): repository identity (origin slug plus fallback,
@@ -216,6 +294,12 @@ M5), the first-class `endpoint` node (M4), and read-only `impact` by default (M6
    Decide whether workspace linker edges live in a provenance-tagged pass
    (`resolved_by = 'workspace_linker'`) or a separate table recomputed after
    `index --workspace`.
+3. **Licence for bundling (added 2026-12-12).** Keep proprietary and ship as a separate optional
+   download beside the Photophore appliance, open the core and keep a commercial tier, or give a
+   written bundling grant to Photophore only. The shared contracts repository is Apache-2.0
+   under every option.
+4. **Second language for function-level reach (added 2026-12-12).** Go (the stack Photophore
+   matches) or JavaScript and TypeScript (more client code). The three truths plan recommends Go.
 
 ## Not scheduled
 
