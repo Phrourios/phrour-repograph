@@ -257,6 +257,9 @@ a change touch?
   `docs/photophore-bridge.md`, seven cases in `tests/test_declared.py`. Ansible and Proxmox are
   named in `coverage.iac_not_read`: no indexer reads them, so no address from those files can appear.
   The same section must land in Photophore's copy of the bridge doc, which is a byte pair.
+  *Hub switched 2026-12-14:* `up` writes `declared-inventory.json` beside `graph.db` when its bytes
+  change; Photophore reads it, stops opening `graph.db`, and reports port drift. The bridge doc is
+  a byte pair again.
 - Accept observed-inventory 1.x, read `exposure`, and refuse a quiet site change. *Check:* a 1.1
   fixture with `exposure` imports and keeps it; a site change is refused.
   *Done 2026-12-13:* `_read` takes any major `1` as text and refuses the rest, `_exposure` maps the

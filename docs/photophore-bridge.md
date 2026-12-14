@@ -32,6 +32,12 @@ Added 2026-12-13: the declared inventory below carries these facts with a file a
 and is the way to read them in the appliance (ROADMAP.md, Phase 0). These two opens stay for the
 standalone install until the hub switches.
 
+Added 2026-12-14: the hub switched. When the store folder holds `declared-inventory.json`, the
+integration reads that file and never opens `graph.db`; `graph.db` stays the fallback for a store
+without the file. `observations.db` (the frozen ping map) is still read when present. With the
+declared file, the integration raises no `vuln.match` from the graph: ExploitGraph owns advisories,
+and the hub reads them from the ExploitGraph integration.
+
 ## Direction 2: Photophore to Repograph (the observed inventory)
 
 Each sync writes `observed-inventory.json` (default
@@ -135,6 +141,26 @@ Drift, from this file alone: a scanner host or open port with no matching `ports
 entry is `asset.unlisted`, and a declared binding the scanner never saw is the reverse case. The
 bytes are deterministic (sorted keys, sorted lists, no wall clock), so a hash of the file is a valid
 change signal.
+
+Where the file is (added 2026-12-14): `phrour-repograph up` writes `declared-inventory.json` beside
+`graph.db` after the baseline and after every record loop, atomically, and only when the bytes
+change. Without `up`, run `phrour-repograph --db STORE declared --out STORE_DIR/declared-inventory.json`.
+Photophore looks for it in `PHOTOPHORE_REPOGRAPH_STORE_DIR`.
+
+How Photophore computes port drift (added 2026-12-14):
+
+| Rule | Detail |
+|---|---|
+| Match | An observed open TCP port matches a binding when `host_port` equals the port and the binding `address` is the host's address or a wildcard (`0.0.0.0`, `::`, empty) |
+| Undeclared | An observed open port with no match raises `asset.unlisted` (low), target `ADDRESS:PORT`, data `source: declared`, once per port until it closes |
+| Not seen | A binding no observed host matches is listed in the sync summary and the `asset_drift` MCP tool; it raises no event |
+| Loopback | A binding on `127.0.0.0/8` or `::1` matches only that observed address and is never listed as not seen: a network scan cannot see it |
+| Off | With no host bindings in the file, port drift is off and the summary says so, rather than calling every port undeclared |
+| Refused | A file over 16 MiB, not JSON, another `schema`, or a `schema_version` whose major part is not `1` is refused with the reason, and the hub falls back to `graph.db` |
+
+A Compose binding does not say which machine runs it, so a wildcard binding covers that port on
+every scanned host. Ports declared only as container ports (Kubernetes, Dockerfile `EXPOSE`) are
+not host bindings and do not count as declared for drift.
 
 ## Live verification (2026-12-12)
 
