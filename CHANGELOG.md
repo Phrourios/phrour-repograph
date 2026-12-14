@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- `up` writes `declared-inventory.json` beside `graph.db` after the baseline and after every record
+  loop, atomically and only when the bytes change, so Photophore finds the declared inventory with
+  no extra step. A failed write prints a warning and `up` goes on. Three cases in
+  `tests/test_up.py`. The bridge doc (byte pair with Photophore) names the file location and the
+  port drift rules the hub applies.
 - `import-observed` reads any observed inventory whose major `schema_version` is `1` as text
   (`"1.0"`, `"1.1"`) and ignores fields it does not know, so Photophore can add a field without a
   Repograph release. A host or port may carry `exposure` (`internet`, `internal`, `unknown`): it

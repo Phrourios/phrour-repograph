@@ -241,3 +241,43 @@ def test_second_once_writes_no_new_facts(tmp_path):
     assert main(["up", "--db", str(db), "--once", str(repo)]) == 0
     assert _facts(db) == first  # no new node, edge or file row
     assert _counts(db) == before  # one baseline snapshot, no change or event
+
+
+COMPOSE = "services:\n  web:\n    image: nginx:1.27\n    ports:\n      - \"127.0.0.1:8080:80\"\n"
+
+
+def test_once_writes_the_declared_inventory_beside_the_store(tmp_path, capsys):
+    # Photophore reads this file instead of graph.db (photophore-bridge.md, direction 1b).
+    repo = make_repo(tmp_path / "demo")
+    (repo / "docker-compose.yml").write_text(COMPOSE, encoding="utf-8")
+    db = tmp_path / "store" / "graph.db"
+    assert main(["up", "--db", str(db), "--once", str(repo)]) == 0
+    target = db.parent / "declared-inventory.json"
+    assert target.is_file()
+    assert "declared inventory:" in capsys.readouterr().err
+    assert main(["--db", str(db), "declared", "--json"]) == 0
+    assert target.read_text(encoding="utf-8") == capsys.readouterr().out
+    bindings = [b for r in __import__("json").loads(target.read_text())["repos"] for b in r["bindings"]]
+    assert [(b["address"], b["host_port"]) for b in bindings] == [("127.0.0.1", 8080)]
+
+
+def test_declared_inventory_is_rewritten_only_when_it_changes(tmp_path):
+    repo = make_repo(tmp_path / "demo")
+    db = tmp_path / "store" / "graph.db"
+    up = Up(UpOptions(db=db, paths=[repo], once=True))
+    assert up.index() == 0
+    assert up.write_declared() is True
+    target = db.parent / "declared-inventory.json"
+    stamp = target.stat().st_mtime_ns
+    assert up.write_declared() is False
+    assert target.stat().st_mtime_ns == stamp
+    (repo / "docker-compose.yml").write_text(COMPOSE, encoding="utf-8")
+    assert up.index() == 0
+    assert up.write_declared() is True
+    assert not (db.parent / "declared-inventory.json.tmp").exists()
+
+
+def test_declared_inventory_failure_does_not_stop_up(tmp_path, capsys):
+    up = Up(UpOptions(db=tmp_path / "missing" / "graph.db", paths=[]))
+    assert up.write_declared() is False
+    assert "declared inventory not written" in capsys.readouterr().err

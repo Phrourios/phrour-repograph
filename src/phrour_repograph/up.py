@@ -36,6 +36,7 @@ PORT_TRIES = 20
 DEFAULT_RECORD_EVERY = 60.0
 DEFAULT_OBSERVE_EVERY = 300.0
 MIN_OBSERVE_EVERY = 30.0  # observe probes other hosts: never every few seconds by mistake
+DECLARED_FILE = "declared-inventory.json"  # beside graph.db; Photophore reads it (bridge 1b)
 
 
 def default_store(env: dict | None = None, platform: str | None = None) -> Path:
@@ -213,8 +214,38 @@ class Up:
         except LockTimeout:
             return None
 
+    def write_declared(self) -> bool:
+        """Write the declared inventory beside the store; True when the file changed.
+
+        Photophore reads this file instead of opening `graph.db` (photophore-bridge.md, 1b). The
+        bytes are deterministic, so the file is rewritten only when its content changes, and the
+        write is atomic: a reader never sees half a document.
+        """
+        from .declared import build_declared, declared_text
+
+        target = self.o.db.parent / DECLARED_FILE
+        try:
+            graph = Graph.open_readonly(self.o.db)
+            try:
+                text = declared_text(build_declared(graph))
+            finally:
+                graph.close()
+            data = text.encode("utf-8")
+            if target.is_file() and target.read_bytes() == data:
+                return False
+            tmp = target.with_name(target.name + ".tmp")
+            tmp.write_bytes(data)
+            os.replace(tmp, target)
+        except (sqlite3.Error, OSError) as exc:
+            # The graph and the UI still work without the file; say so and go on.
+            self.say(f"declared inventory not written: {exc}")
+            return False
+        return True
+
     def baseline(self) -> None:
         summary = self.record()
+        if self.write_declared():
+            self.say(f"declared inventory: {self.o.db.parent / DECLARED_FILE}")
         if summary is None:
             return
         if summary["baseline"]:
@@ -271,6 +302,8 @@ class Up:
             summary = self.record()
             if summary and summary.get("snapshot"):
                 self.say(f"record: {summary['changes']} change(s), {summary['events']} event(s)")
+            if self.write_declared():
+                self.say("declared inventory updated")
 
     def _run_observe(self) -> None:
         from . import observe
