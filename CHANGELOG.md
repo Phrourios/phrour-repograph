@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- `release.yml` calls `publish-mcp` as a reusable workflow after the PyPI publish job, so the MCP
+  Registry entry never races the upload. zizmor and actionlint pass.
+
 ### Documentation
 - README quick start: how to get `pipx` on Debian, Ubuntu, Fedora and Rocky Linux (EPEL), found on
   clean VMs on 2026-12-14.
