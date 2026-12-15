@@ -35,6 +35,16 @@ from SQL and graph walks, so each run returns the same result.
 
 ## Quick start
 
+Install `pipx` first if you do not have it (checked 2026-12-14 on clean Debian 12 and 13,
+Ubuntu 24.04, Fedora 45 and Rocky Linux 10 images; none ship it):
+
+```bash
+sudo apt install pipx                    # Debian, Ubuntu
+sudo dnf install pipx                    # Fedora
+sudo dnf install epel-release && sudo dnf install pipx   # Rocky Linux, RHEL: pipx is in EPEL
+pipx ensurepath                          # then open a new shell
+```
+
 ```bash
 pipx install phrour-repograph
 phrour-repograph up ~/code/my-repo
