@@ -76,8 +76,9 @@ Local by design: no telemetry, no update check, and the only outbound connection
 
 ## Status
 
-0.3.3. The suite is 416 tests (2026-12-13). A clean impact result means the graph saw no path. The graph is static and partial: files it
-cannot index never appear, and depth bounds the walk.
+0.3.3. The suite collects 442 tests (2026-12-14). A clean impact result means the graph saw no path. The graph is static and partial: files it
+cannot index never appear, and depth bounds the walk. The `declared` command and the `up` write of
+`declared-inventory.json` are on `main` and unreleased; see `CHANGELOG.md`.
 
 <!-- phrourios:footer:start -->
 ## Part of Phrourios Security
