@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-14
+
 ### Added
 - `up` writes `declared-inventory.json` beside `graph.db` after the baseline and after every record
   loop, atomically and only when the bytes change, so Photophore finds the declared inventory with
