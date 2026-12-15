@@ -51,3 +51,13 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
         with:
           attestations: true # PEP 740 provenance, verifiable with pypi-attestations
+
+  mcp:
+    # MCP Registry entry, only after PyPI serves the package (the registry
+    # checks it). The called workflow also polls PyPI for index lag.
+    needs: publish
+    permissions:
+      contents: read
+      id-token: write # GitHub OIDC login to the MCP Registry
+    # The documented local reusable-workflow form; actionlint checks it.
+    uses: ./.github/workflows/publish-mcp.yml # zizmor: ignore[self-repository]

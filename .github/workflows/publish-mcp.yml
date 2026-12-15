@@ -1,27 +1,22 @@
 name: publish-mcp
 
-# Publishes server.json to the official MCP Registry after the release
-# workflow uploads the package to PyPI. GitHub OIDC proves the org
-# namespace: no token, no secret. Version comes from server.json, which every
-# release bumps.
+# Publishes server.json to the official MCP Registry. GitHub OIDC proves the
+# org namespace: no token, no secret. Version comes from server.json, which
+# every release bumps.
 #
-# It used to start on the tag push, in parallel with release. The registry
-# checks that PyPI serves the version, so it failed with
-# package_version_not_found on v0.4.0 (2026-12-15) while release waited for
-# the pypi environment reviewer.
+# release.yml calls this workflow after its PyPI publish job, so the registry
+# never sees a version PyPI does not serve yet. It used to start on the tag
+# push in parallel with release and failed with package_version_not_found on
+# v0.4.0 (2026-12-15). A workflow_run trigger fixed the order but zizmor
+# rejects it (dangerous-triggers), so the call comes from release.yml.
+# workflow_dispatch stays for a manual re-run.
 
 on:
-  workflow_run:
-    workflows: [release]
-    types: [completed]
+  workflow_call:
   workflow_dispatch:
 
 jobs:
   publish:
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event.workflow_run.conclusion == 'success' &&
-       startsWith(github.event.workflow_run.head_branch, 'v'))
     runs-on: ubuntu-latest
     permissions:
       id-token: write
@@ -32,8 +27,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # The released commit, not the default branch head.
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - name: Wait until PyPI serves the version in server.json
         run: |
