@@ -22,6 +22,7 @@ import sys
 from pathlib import Path
 from typing import Iterable
 
+from .private import private_store
 from . import __version__
 from .model import ONTOLOGY_VERSION, Edge, Node
 
@@ -278,7 +279,7 @@ def _check_user_version(conn: sqlite3.Connection) -> None:
 class Graph:
     def __init__(self, path: str | Path):
         self.path = Path(path)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        private_store(self.path)
         self.conn = sqlite3.connect(self.path)
         self.conn.row_factory = sqlite3.Row
         self.conn.execute(f"PRAGMA journal_mode={_journal_mode(self.path)}")

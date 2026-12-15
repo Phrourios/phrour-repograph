@@ -13,6 +13,7 @@ import sys
 import warnings
 from pathlib import Path
 
+from .private import set_private_umask
 from . import (
     __version__,
     bridge,
@@ -910,6 +911,7 @@ COMMANDS = {
 
 
 def main(argv: list[str] | None = None) -> int:
+    set_private_umask()
     parser = build_parser()
     args = parser.parse_args(argv)
     if getattr(args, "db", None) == DEFAULT_DB:
