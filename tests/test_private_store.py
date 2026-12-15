@@ -1,4 +1,4 @@
-"""Stores are private to their user (2026-12-15: omarchy stores were 0755/0644)."""
+"""Stores are private to their user (2026-12-15: stores on a workstation were 0755/0644)."""
 
 import os
 import stat
