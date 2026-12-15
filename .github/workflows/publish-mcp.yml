@@ -1,16 +1,27 @@
 name: publish-mcp
 
-# Publishes server.json to the official MCP Registry when a release tag is
-# pushed. GitHub OIDC proves the org namespace: no token, no secret.
-# Version comes from server.json, which every release bumps.
+# Publishes server.json to the official MCP Registry after the release
+# workflow uploads the package to PyPI. GitHub OIDC proves the org
+# namespace: no token, no secret. Version comes from server.json, which every
+# release bumps.
+#
+# It used to start on the tag push, in parallel with release. The registry
+# checks that PyPI serves the version, so it failed with
+# package_version_not_found on v0.4.0 (2026-12-15) while release waited for
+# the pypi environment reviewer.
 
 on:
-  push:
-    tags: ["v*"]
+  workflow_run:
+    workflows: [release]
+    types: [completed]
   workflow_dispatch:
 
 jobs:
   publish:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       startsWith(github.event.workflow_run.head_branch, 'v'))
     runs-on: ubuntu-latest
     permissions:
       id-token: write
@@ -21,6 +32,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The released commit, not the default branch head.
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Wait until PyPI serves the version in server.json
+        run: |
+          set -euo pipefail
+          version="$(python3 -c 'import json;print(json.load(open("server.json"))["version"])')"
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent --output /dev/null "https://pypi.org/pypi/phrour-repograph/${version}/json"; then
+              echo "PyPI serves phrour-repograph ${version}"
+              exit 0
+            fi
+            echo "attempt ${attempt}: PyPI has no ${version} yet"
+            sleep 20
+          done
+          echo "PyPI did not serve ${version} within 10 minutes" >&2
+          exit 1
 
       - name: Download and verify mcp-publisher
         run: |
