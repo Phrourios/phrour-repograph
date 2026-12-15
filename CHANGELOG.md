@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Documentation
+- README quick start: how to get `pipx` on Debian, Ubuntu, Fedora and Rocky Linux (EPEL), found on
+  clean VMs on 2026-12-14.
+
 ### Fixed
 - Windows: a store on a local disk now uses WAL. The network-drive test compared `GetDriveTypeW`
   with 3, which is `DRIVE_FIXED`, so every local disk counted as a network share (journal mode
