@@ -117,7 +117,9 @@ leaves the graph. An import never opens a network connection.
 
 `phrour-repograph --db STORE declared --json` writes `phrour-repograph.declared-inventory` 1.0 to
 stdout, or to `--out FILE`. Photophore can compute declared-versus-observed drift from this one
-file, with no `graph.db` handle.
+file, with no `graph.db` handle. Dated note 2026-12-14: the `declared` command is on
+PhrourRepograph `main` and unreleased; PyPI 0.3.3 does not have it. Until the file exists the hub
+keeps the `graph.db` fallback. See PhrourRepograph's `CHANGELOG.md`.
 
 | Field | Content |
 |---|---|
