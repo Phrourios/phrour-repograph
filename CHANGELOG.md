@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-15
+
 ### Changed
 - `release.yml` calls `publish-mcp` as a reusable workflow after the PyPI publish job, so the MCP
   Registry entry never races the upload. zizmor and actionlint pass.
@@ -20,8 +22,7 @@ All notable changes to this project are documented here. The format follows
   `DELETE`) and a real mapped drive (`DRIVE_REMOTE`, 4) got WAL. The unit test fed the same wrong
   value; it now uses the `winbase.h` values. Found by the Windows CI legs, which failed
   `test_observed_applies_a_pending_wal` since 2026-12-13.
-- `publish-mcp` runs after `release` succeeds and waits until PyPI serves the version, instead of
-  racing the PyPI upload on the tag push (it failed on v0.4.0).
+- `publish-mcp` no longer races the PyPI upload on the tag push (it failed on v0.4.0); see Changed.
 
 ## [0.4.0] - 2026-12-14
 

@@ -2,7 +2,7 @@
 <p align="center"><img src="https://raw.githubusercontent.com/Phrourios/phrour-repograph/main/assets/banner.svg" alt="PhrourRepograph: a live code graph for security work. Part of the Photophore ecosystem, safe local operations." width="100%"></p>
 
 <p align="center">
-  <a href="https://pypi.org/project/phrour-repograph/"><img alt="Status: 0.4.0" src="https://img.shields.io/badge/status-0.4.0-4FD6CF"></a>
+  <a href="https://pypi.org/project/phrour-repograph/"><img alt="Status: 0.4.1" src="https://img.shields.io/badge/status-0.4.1-4FD6CF"></a>
   <img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-3776AB">
   <img alt="Telemetry: none" src="https://img.shields.io/badge/telemetry-none-4FD6CF">
   <img alt="License: Proprietary" src="https://img.shields.io/badge/license-Proprietary-6F7C80">
