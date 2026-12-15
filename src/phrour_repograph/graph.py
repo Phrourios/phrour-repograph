@@ -335,6 +335,7 @@ class Graph:
                 suffix, size = next(iter(pending.items()))
                 raise _sidecar_refusal(target, suffix, size)
             query = "?mode=ro&immutable=1"
+        private_store(target)
         graph.conn = sqlite3.connect(target.resolve().as_uri() + query, uri=True)
         graph.conn.row_factory = sqlite3.Row
         graph.conn.execute("PRAGMA query_only = ON")

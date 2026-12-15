@@ -137,6 +137,7 @@ class HistoryStore:
         if readonly:
             if not self.path.exists():
                 raise FileNotFoundError(f"no such history file: {self.path}")
+            private_store(self.path)
             self.conn = sqlite3.connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)
             self.conn.execute("PRAGMA query_only = ON")
             version = self.conn.execute("PRAGMA user_version").fetchone()[0]

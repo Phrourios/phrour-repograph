@@ -40,3 +40,21 @@ def test_new_store_is_private(tmp_path):
         assert mode(db) == 0o600
     finally:
         os.umask(old)
+
+
+def test_observation_and_vector_stores_are_tightened(tmp_path):
+    from phrour_repograph.observe import ObservationStore
+    from phrour_repograph.vectors import VectorStore
+
+    for cls, name in ((ObservationStore, "observations.db"), (VectorStore, "vectors.db")):
+        folder = tmp_path / name.split(".")[0]
+        old = os.umask(0o022)
+        try:
+            cls(folder / name).conn.close()
+        finally:
+            os.umask(old)
+        os.chmod(folder, 0o755)
+        os.chmod(folder / name, 0o644)
+        cls(folder / name, readonly=True).conn.close()
+        assert mode(folder) == 0o700, name
+        assert mode(folder / name) == 0o600, name

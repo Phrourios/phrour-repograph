@@ -37,6 +37,7 @@ import ipaddress
 import socket
 import sqlite3
 import time
+from .private import private_store
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -251,10 +252,11 @@ class ObservationStore:
         if readonly:
             if not self.path.exists():
                 raise FileNotFoundError(f"no such observations file: {self.path}")
+            private_store(self.path)
             self.conn = sqlite3.connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)
             self.conn.execute("PRAGMA query_only = ON")
         else:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
+            private_store(self.path)
             self.conn = sqlite3.connect(self.path)
             self.conn.executescript(SCHEMA)
             self.conn.execute("PRAGMA user_version = %d" % OBSERVE_SCHEMA_VERSION)
