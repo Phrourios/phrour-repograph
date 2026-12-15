@@ -45,4 +45,11 @@ def private_store(path: str | Path) -> Path:
     _tighten(path.parent, 0o700)
     for suffix in ("", "-wal", "-shm", "-journal"):
         _tighten(path.with_name(path.name + suffix), 0o600)
+    if not path.exists():
+        # Create the file 0600 now, so a library caller that never set the
+        # umask does not get a 0644 store when sqlite creates it.
+        try:
+            os.close(os.open(path, os.O_CREAT | os.O_WRONLY, 0o600))
+        except OSError:
+            pass
     return path

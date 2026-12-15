@@ -58,3 +58,12 @@ def test_observation_and_vector_stores_are_tightened(tmp_path):
         cls(folder / name, readonly=True).conn.close()
         assert mode(folder) == 0o700, name
         assert mode(folder / name) == 0o600, name
+
+
+def test_new_store_file_is_private_without_the_cli_umask(tmp_path):
+    old = os.umask(0o022)
+    try:
+        db = private_store(tmp_path / "lib" / "graph.db")
+    finally:
+        os.umask(old)
+    assert mode(db) == 0o600
