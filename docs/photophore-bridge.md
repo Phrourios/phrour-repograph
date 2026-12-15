@@ -49,7 +49,7 @@ gives the same bytes.
 {
   "schema": "photophore.observed-inventory",
   "schema_version": "1.0",
-  "generator": {"name": "photophore", "version": "0.2.0"},
+  "generator": {"name": "photophore", "version": "0.3.0"},
   "site": "home",
   "observed_at": "2026-12-12T16:32:59Z",
   "provenance": "observed",
