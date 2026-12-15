@@ -24,6 +24,7 @@ import hashlib
 import math
 import re
 import sqlite3
+from .private import private_store
 from pathlib import Path
 
 VECTORS_SCHEMA_VERSION = 1
@@ -199,10 +200,11 @@ class VectorStore:
         if readonly:
             if not self.path.exists():
                 raise VectorError(f"no vector index at {self.path}; run: phrour-repograph embed")
+            private_store(self.path)
             self.conn = sqlite3.connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)
             self.conn.execute("PRAGMA query_only = ON")
         else:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
+            private_store(self.path)
             self.conn = sqlite3.connect(self.path)
             self.conn.executescript(SCHEMA)
             self.conn.execute("PRAGMA user_version = %d" % VECTORS_SCHEMA_VERSION)

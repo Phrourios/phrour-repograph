@@ -15,6 +15,7 @@ The deterministic commands never read this file. `record()` opens `graph.db` rea
 
 from __future__ import annotations
 
+from .private import private_store
 import hashlib
 import json
 import re
@@ -136,6 +137,7 @@ class HistoryStore:
         if readonly:
             if not self.path.exists():
                 raise FileNotFoundError(f"no such history file: {self.path}")
+            private_store(self.path)
             self.conn = sqlite3.connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)
             self.conn.execute("PRAGMA query_only = ON")
             version = self.conn.execute("PRAGMA user_version").fetchone()[0]
@@ -143,7 +145,7 @@ class HistoryStore:
                 self.conn.close()
                 raise HistoryError(f"{self.path} is history schema {version}, this tool reads {HISTORY_SCHEMA_VERSION}")
         else:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
+            private_store(self.path)
             self.conn = sqlite3.connect(self.path, timeout=30)
             version = self.conn.execute("PRAGMA user_version").fetchone()[0]
             if version not in (0, HISTORY_SCHEMA_VERSION):
