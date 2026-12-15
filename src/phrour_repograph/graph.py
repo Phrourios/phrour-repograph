@@ -127,7 +127,7 @@ _NETWORK_FS_TYPES = {
     "glusterfs", "sshfs", "9p", "vboxsf", "ncpfs", "afs", "ceph", "lustre",
 }
 
-_DRIVE_REMOTE = 3  # Win32 GetDriveTypeW: the drive is a network (mapped) drive.
+_DRIVE_REMOTE = 4  # Win32 GetDriveTypeW DRIVE_REMOTE (winbase.h); 3 is DRIVE_FIXED, a local disk.
 
 
 def _network_fs_linux(resolved: str) -> bool:

@@ -177,7 +177,8 @@ def test_network_fs_windows_drive_type(monkeypatch):
     monkeypatch.setattr(
         graph_module,
         "_win_get_drive_type",
-        lambda drive: 3 if drive in ("V:\\", "\\\\nas\\share\\") else 1,
+        # Real winbase.h values: DRIVE_FIXED = 3 (local disk), DRIVE_REMOTE = 4 (mapped drive, UNC).
+        lambda drive: 4 if drive in ("V:\\", "\\\\nas\\share\\") else 3,
     )
     assert graph_module._network_fs_windows(pathlib.Path("V:\\graphs\\g.db")) is True
     assert graph_module._network_fs_windows(pathlib.Path("C:\\users\\t\\g.db")) is False

@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- Windows: a store on a local disk now uses WAL. The network-drive test compared `GetDriveTypeW`
+  with 3, which is `DRIVE_FIXED`, so every local disk counted as a network share (journal mode
+  `DELETE`) and a real mapped drive (`DRIVE_REMOTE`, 4) got WAL. The unit test fed the same wrong
+  value; it now uses the `winbase.h` values. Found by the Windows CI legs, which failed
+  `test_observed_applies_a_pending_wal` since 2026-12-13.
+- `publish-mcp` runs after `release` succeeds and waits until PyPI serves the version, instead of
+  racing the PyPI upload on the tag push (it failed on v0.4.0).
+
 ## [0.4.0] - 2026-12-14
 
 ### Added
