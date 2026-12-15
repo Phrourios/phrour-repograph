@@ -55,9 +55,9 @@ Check: `python3 -m pytest -q` passes offline, and CI is green on `main`.
 ## Next: 0.3.0: the live security graph
 
 Dated note 2026-12-14: 0.3.0 shipped on 2026-12-12, and 0.3.1 through 0.3.3 followed the same
-day; the current release is 0.3.3 (`CHANGELOG.md`). This section keeps the plan as set on
+day; 0.4.0 followed on 2026-12-14 (`CHANGELOG.md`). This section keeps the plan as set on
 2026-12-11; the dated status lines inside record what landed. The `declared` command and the `up`
-write of `declared-inventory.json` are on `main` and unreleased.
+write of `declared-inventory.json` shipped in 0.4.0 (2026-12-14).
 
 Set by the operator on 2026-12-11. The users are SOC analysts, maintainers and security
 reviewers. 0.3.0 turns the store into a live, local view: the code graph, the hosts and ports it
@@ -171,8 +171,8 @@ Status 2026-12-12: `review` done (docs/review.md), watch mode done (PR #7), `up`
 The Actions step is documented, not yet run in a live pipeline.
 
 Status 2026-12-14: `review`, `watch` and `up` shipped in release 0.3.0 on 2026-12-12
-(`CHANGELOG.md`). `up` now also writes `declared-inventory.json` beside the store; that part is on
-`main` and unreleased.
+(`CHANGELOG.md`). `up` now also writes `declared-inventory.json` beside the store; that part shipped in 0.4.0
+(2026-12-14).
 
 
 - **`review`.** For a branch against its base: changed files, blast radius, new or removed
