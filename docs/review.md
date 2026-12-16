@@ -41,7 +41,7 @@ The indexed base commit is cached in `$XDG_CACHE_HOME/phrour-repograph/review` (
 most; `--cache DIR`, `--no-cache`). The cache key holds the commit, the repository key, the
 trust rules and the tool version.
 
-Measured on omarchy on 2026-12-12, homelab (5,900 files), a 5-commit range: 52 s with `--full`,
+Measured on a 12-core workstation on 2026-12-12, a test workspace (5,900 files), a 5-commit range: 52 s with `--full`,
 25 s cold, 2 s with the base from the cache. All three gave the same events, blast radius and
 tests. The PhrourRepograph repository itself (120 files) takes about 3 s cold.
 

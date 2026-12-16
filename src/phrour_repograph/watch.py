@@ -29,7 +29,7 @@ from .index import SKIP_DIRS, _secret_like, skip_dir, canonical_path, index_repo
 from .storelock import LockTimeout, writer_lock
 from .trust import TrustConfig
 
-# Measured on omarchy, 2026-12-12 (scripts/bench_watch.py, CHANGELOG): one idle tick over
+# Measured on a 12-core workstation, 2026-12-12 (scripts/bench_watch.py, CHANGELOG): one idle tick over
 # 1,000 Python files costs 5.7 ms of CPU, so 2 s keeps an idle watch at 0.28% of one core,
 # with room under the 1% budget on a slower machine.
 DEFAULT_INTERVAL = 2.0

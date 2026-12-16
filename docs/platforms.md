@@ -3,7 +3,7 @@
 Checked on 2026-12-12 against 0.2.0, installed from a wheel into a clean venv, no admin rights
 and no network:
 
-- Windows 10.0.26300 (galaxy-mini), Python 3.13.17, git 2.56.1, Git Bash.
+- Windows 10.0.26300 (a Windows test host), Python 3.13.17, git 2.56.1, Git Bash.
 - macOS 26.7.3, Intel x86_64 (macbook), CPython 3.13.18 from python-build-standalone,
   because the system Python is 3.9 and the package needs 3.11 or newer.
 

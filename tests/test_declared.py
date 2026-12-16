@@ -151,7 +151,7 @@ def test_observed_nodes_never_enter_a_declared_list(store: Path, tmp_path: Path)
     inventory.write_text(json.dumps({
         "schema": "photophore.observed-inventory", "schema_version": "1.0",
         "observed_at": "2026-12-13T09:00:00Z", "provenance": "observed",
-        "hosts": [{"address": "10.0.0.50", "ports": [
+        "hosts": [{"address": "192.168.1.50", "ports": [
             {"port": 9999, "protocol": "tcp", "service": "http", "ai_service": True}]}],
     }), encoding="utf-8")
     graph = Graph(store)

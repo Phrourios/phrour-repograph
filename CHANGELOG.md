@@ -165,7 +165,7 @@ published, so PyPI moves from 0.1.3 to 0.3.0. Added since 0.2.0: the live securi
   targets. Ctrl-C or SIGTERM exits 0 with the writer lock free.
 - `up --once` stops after the baseline (CI). `up --print-service` prints a systemd user unit
   and installs nothing.
-- Measured on omarchy, 2026-12-12: a copy of the CyberGraph repository (120 files, 1,109
+- Measured on a 12-core workstation, 2026-12-12: a copy of the CyberGraph repository (120 files, 1,109
   nodes) goes from an empty store to a served first page in 0.67 to 0.73 s (4 runs).
 ### Added (UI hub, 2026-12-12)
 - Brief, the new home view: a verdict sentence, an exposure radar (each package by its distance to
@@ -260,7 +260,7 @@ published, so PyPI moves from 0.1.3 to 0.3.0. Added since 0.2.0: the live securi
 - One writer per store: `index` and every `watch` batch hold an advisory lock,
   `graph.db.lock`. A second writer waits and retries. SIGINT and SIGTERM end `watch` with exit
   0 after the running batch commits.
-- `scripts/bench_watch.py`. Measured on omarchy (12 cores) on 2026-12-12 over the 1,000-file
+- `scripts/bench_watch.py`. Measured on a 12-core workstation on 2026-12-12 over the 1,000-file
   `bench_1k.py` tree at the default 2 s interval: idle CPU 5.7 ms per poll, 0.28% of one core;
   RSS 39 MB; save-to-graph latency 1.9 s median and 2.3 s max over 10 edits; batch 93 ms median
   for one edited file. A 1 s interval measured 5.0 ms per poll, 0.50% of one core, and 1.2 s
@@ -273,7 +273,7 @@ published, so PyPI moves from 0.1.3 to 0.3.0. Added since 0.2.0: the live securi
   panel; a phone gets a bottom bar and a bottom sheet.
 - `/api/atlas`: the whole store folded to repositories, modules and security kinds, one
   weighted edge per kind; cached by the store's stat token. 12,926 nodes fold to 568 in 0.08 s
-  on the omarchy test store.
+  on the test store.
 - `/api/pulse`: stat-only change tokens for `graph.db` and `vectors.db`, and the last observe
   run. The page polls it every 5 s and redraws only what changed.
 - `/api/reach`: the bridge reach document for one repository, drawn as endpoint-to-package

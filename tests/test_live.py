@@ -82,17 +82,17 @@ def _cfg(**extra) -> observe.ObserveConfig:
 
 
 def test_builtin_deny_wins_over_allow():
-    config = observe.parse_config({"allow": ["0.0.0.0/0"], "deny": ["10.0.0.184"]})
+    config = observe.parse_config({"allow": ["0.0.0.0/0"], "deny": ["192.168.1.184"]})
     assert observe.address_verdict("169.254.169.254", config).startswith("denied")
-    assert observe.address_verdict("10.0.0.184", config).startswith("denied")
+    assert observe.address_verdict("192.168.1.184", config).startswith("denied")
     assert observe.address_verdict("224.0.0.1", config).startswith("denied")
-    assert observe.address_verdict("10.0.0.25", config) is None
+    assert observe.address_verdict("192.168.1.25", config) is None
 
 
 def test_no_allow_list_means_no_probe():
     config = observe.parse_config({})
     assert observe.address_verdict("127.0.0.1", config) == "no [observe] allow list"
-    assert observe.address_verdict("10.0.0.1", _cfg()) == "outside the allow list"
+    assert observe.address_verdict("192.168.1.1", _cfg()) == "outside the allow list"
 
 
 def test_bad_config_is_an_error():
@@ -112,8 +112,8 @@ def test_denied_address_is_never_connected(tmp_path: Path):
         return "open", 1.0, None
 
     config = observe.parse_config({
-        "allow": ["0.0.0.0/0"], "deny": ["10.0.0.184"],
-        "target": [{"address": "10.0.0.184", "ports": [22, 80]}, {"address": "169.254.169.254", "ports": [80]}],
+        "allow": ["0.0.0.0/0"], "deny": ["192.168.1.184"],
+        "target": [{"address": "192.168.1.184", "ports": [22, 80]}, {"address": "169.254.169.254", "ports": [80]}],
     })
     store = observe.ObservationStore(tmp_path / "obs.db")
     summary = observe.run(config, store, prober=prober)
@@ -187,7 +187,7 @@ def test_trust_loader_accepts_observe_section(tmp_path: Path):
     from phrour_repograph.trust import load_toml
 
     path = tmp_path / "c.toml"
-    path.write_text('[trust]\nallowed_origins = []\n[observe]\nallow = ["10.0.0.0/24"]\n')
+    path.write_text('[trust]\nallowed_origins = []\n[observe]\nallow = ["192.168.1.0/24"]\n')
     load_toml(path)  # must not raise
 
 
@@ -268,14 +268,14 @@ def test_backend_mismatch_is_refused(tmp_path: Path, store: Path):
 def test_bind_refuses_non_loopback():
     assert check_bind("127.0.0.1") == "127.0.0.1"
     assert check_bind("::1") == "::1"
-    for bad in ("0.0.0.0", "10.0.0.5", "example.com"):
+    for bad in ("0.0.0.0", "192.168.1.5", "example.com"):
         with pytest.raises(UsageError):
             check_bind(bad)
 
 
 @pytest.fixture()
 def ui(store: Path):
-    server = build_server(store, "127.0.0.1", 0, allow_hosts=["omarchy.example.ts.net"])
+    server = build_server(store, "127.0.0.1", 0, allow_hosts=["node.example.ts.net"])
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     yield f"http://127.0.0.1:{server.server_address[1]}", store
@@ -322,7 +322,7 @@ def test_ui_endpoints_are_read_only_and_stable(ui):
 def test_ui_rejects_foreign_host_and_writes(ui):
     base, _ = ui
     assert _get(base + "/api/stats", host="evil.example")[0] == 421
-    assert _get(base + "/api/stats", host="omarchy.example.ts.net")[0] == 200
+    assert _get(base + "/api/stats", host="node.example.ts.net")[0] == 200
     assert _get(base + "/api/stats", method="POST")[0] == 405
     assert _get(base + "/api/nope")[0] == 404
     assert _get(base + "/api/node")[0] == 400
@@ -338,14 +338,14 @@ def test_ui_impact_highlights_the_endpoint(ui):
 
 def test_host_status_keeps_shared_addresses_apart_and_sorts_numerically():
     rows = [
-        {"target": "10.0.0.200", "name": "workstation", "node": None, "address": "10.0.0.200", "port": 9090, "state": "open", "latency_ms": 1.0, "detail": None},
-        {"target": "10.0.0.200", "name": "llama-swap", "node": None, "address": "10.0.0.200", "port": 9090, "state": "open", "latency_ms": 1.0, "detail": None},
-        {"target": "10.0.0.20", "name": "tindall", "node": None, "address": "10.0.0.20", "port": 22, "state": "filtered", "latency_ms": None, "detail": "timeout"},
-        {"target": "10.0.0.3", "name": "x", "node": None, "address": "10.0.0.3", "port": 80, "state": "closed", "latency_ms": 1.0, "detail": "refused"},
+        {"target": "192.168.1.200", "name": "workstation", "node": None, "address": "192.168.1.200", "port": 9090, "state": "open", "latency_ms": 1.0, "detail": None},
+        {"target": "192.168.1.200", "name": "llama-swap", "node": None, "address": "192.168.1.200", "port": 9090, "state": "open", "latency_ms": 1.0, "detail": None},
+        {"target": "192.168.1.20", "name": "gateway", "node": None, "address": "192.168.1.20", "port": 22, "state": "filtered", "latency_ms": None, "detail": "timeout"},
+        {"target": "192.168.1.3", "name": "x", "node": None, "address": "192.168.1.3", "port": 80, "state": "closed", "latency_ms": 1.0, "detail": "refused"},
     ]
     hosts = observe.host_status(rows)
     assert [(h["target"], h["name"]) for h in hosts] == [
-        ("10.0.0.3", "x"), ("10.0.0.20", "tindall"), ("10.0.0.200", "llama-swap"), ("10.0.0.200", "workstation"),
+        ("192.168.1.3", "x"), ("192.168.1.20", "gateway"), ("192.168.1.200", "llama-swap"), ("192.168.1.200", "workstation"),
     ]
     assert [h["status"] for h in hosts] == ["up", "no-answer", "up", "up"]
 
@@ -494,7 +494,7 @@ def test_read_only_store_folder_opens_immutable(tmp_path: Path, store: Path):
 
 # ---------- who owns the network: the observe freeze (2026-12-13) ----------
 
-def observed_inventory(address: str = "10.0.0.50") -> dict:
+def observed_inventory(address: str = "192.168.1.50") -> dict:
     """One host, as Photophore writes observed-inventory.json."""
     return {
         "schema": "photophore.observed-inventory",
@@ -515,8 +515,8 @@ def observe_config_with_a_target(tmp_path: Path) -> Path:
     """An [observe] config with a target, so observe would run if nothing froze it."""
     path = tmp_path / "config.toml"
     path.write_text(
-        '[observe]\nallow = ["10.0.0.0/8"]\ntimeout = 0.5\n'
-        '[[observe.target]]\naddress = "10.0.0.50"\nports = [22]\nname = "gw"\n'
+        '[observe]\nallow = ["192.168.0.0/16"]\ntimeout = 0.5\n'
+        '[[observe.target]]\naddress = "192.168.1.50"\nports = [22]\nname = "gw"\n'
     )
     return path
 

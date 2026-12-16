@@ -18,14 +18,14 @@ Address rules, checked on the resolved IP right before each connect:
 Config shape:
 
     [observe]
-    allow = ["10.0.0.0/24", "100.64.0.0/10"]
-    deny = ["10.0.0.184"]
+    allow = ["192.168.1.0/24", "100.64.0.0/10"]
+    deny = ["192.168.1.184"]
     timeout = 1.0          # seconds per connect, 0.1 to 5
     workers = 16           # parallel connects, 1 to 64
 
     [[observe.target]]
-    address = "10.0.0.25"           # IP or host name
-    name = "ttindallv2"             # label for the map (optional)
+    address = "192.168.1.25"           # IP or host name
+    name = "node1"             # label for the map (optional)
     node = "service:repo:web"       # graph key it stands for (optional)
     ports = [22, 8006]              # optional when `node` exposes ports in the graph
 """
