@@ -91,10 +91,10 @@ Order of work: M1 and M4 in parallel, then M2, M3, M5, M6.
 - **M2. Observed state (`observe`).** Opt-in liveness checks: TCP connect to the hosts and ports
   already in the graph, plus an operator allowlist of CIDRs in the operator config (never read
   from an indexed repository). A built-in deny list (cloud metadata, multicast, reserved) and the
-  operator deny list win over the allowlist; the omarchy deployment denies the lab Kali VM. No
+  operator deny list wins over the allowlist; the test deployment denies one operator-listed lab address. No
   payloads, no banner grabs, no port sweeps: a probe opens and closes one connection. Results go
   to their own file, `observations.db`, never into `graph.db`, so `export` stays byte-stable.
-  (2026-12-11: "separate table" became "separate file"; the Kali entry moved to the operator
+  (2026-12-11: "separate table" became "separate file"; a lab address moved to the operator
   config because a shipped product must not carry one lab's address.)
   *Check:* a test proves a denied address is never connected to, even when allowlisted; a run
   against a local listener records `open`, a closed port records `closed`, and `export` output
@@ -130,7 +130,7 @@ Order of work: M1 and M4 in parallel, then M2, M3, M5, M6.
 - **Later: more languages.** One language chosen by real repository need, behind an optional
   `[treesitter]` extra, with the same indexer test bar.
 
-Deployment target for testing: omarchy, `serve-ui` as a user service on loopback, published with
+Deployment target for testing: a Linux workstation, `serve-ui` as a user service on loopback, published with
 `tailscale serve` (operator decision, 2026-12-11).
 
 ## Road to 1.0: a graph people come back to
@@ -149,7 +149,7 @@ changes), a place to look (a view or a message), and an action (a path, a test l
 - **History layer.** `record` diffs the store against the last recorded state after every index
   and writes a change log to `history.db` (a sibling file; the deterministic commands never read
   it). The first run is a baseline. 13,144 nodes, 27,175 edges and 59 reach verdicts record in
-  0.7 s on the omarchy store.
+  0.7 s on the test store.
 - **Ranked events.** Raw changes become events with a severity: a new endpoint (high), a package
   that moved closer to an endpoint (`imported` to `endpoint-call`, high), a new advisory on a
   reachable package (critical), a host that stopped answering (high), a port that opened (high),
@@ -159,7 +159,7 @@ changes), a place to look (a view or a message), and an action (a path, a test l
   per-snapshot details, and a Markdown digest for a hand-off or a stand-up. The atlas rings what
   changed in the last 24 hours.
 - **Push.** `changes --unseen NAME --mark` gives each reader (a phone, a chat bot, a ticket
-  hook) only what it has not seen. The omarchy deployment sends high and critical events to the
+  hook) only what it has not seen. The test deployment sends high and critical events to the
   operator's phone.
 - *Check:* tests prove the baseline is quiet, a repeat record writes nothing, an added and
   removed node nets to no change, observe transitions become `host.down` and `host.up`, cursors
